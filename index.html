@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "https://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+<html xmlns="https://www.w3.org/1999/xhtml">
+ <head>
+  <title>ehumperdinck@enderconsole: sh $</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="alternate" type="application/atom+xml" title="Atom 1.0" href="/atom.xml" />
+  <link rel="alternate" type="application/rss+xml" title="RSS 2.0" href="/rss.xml" />
+  <link rel="stylesheet" type="text/css" href="style-crt.css" media="screen" title="Default" />
+  <link href="https://fonts.googleapis.com/css2?family=Sixtyfour&display=swap" rel="stylesheet">
+
+  <script src="https://cdn.jsdelivr.net/npm/jquery/dist/jquery.min.js"></script>
+  <script type="text/javascript" src="https://unpkg.com/cowsay@1.6.0/build/cowsay.umd.js"></script>
+
+  <script src="jquery.browser.min.js"></script>
+
+  <!-- <script type="text/javascript" src="geo.js"></script>
+  <script type="text/javascript" src="modes.js"></script>
+  <script type="text/javascript" src="j.hotkeys.min.js"></script>
+  <script type="text/javascript" src="j.browser.min.js"></script>  
+  <script type="text/javascript" src="j.konami.min.js"></script>
+  <script type="text/javascript" src="cli.js"></script>
+  <script type="text/javascript" src="cli.startrek.js"></script>
+  <script type="text/javascript" src="cli.oregontrail.js"></script>
+  <script type="text/javascript" src="xkcd_cli.js"></script> -->
+  <script type="text/javascript" src="xkcd_cli_all.min.js"></script>
+ </head>
+ 
+ <body class="noisy crt-boot-sequence">
+		
+		<div id="pagealert" title="Press any key for next page of text"></div>
+		<div id="indicators"><span id="alt-indicator">Alt-</span><span id="ctrl-indicator">Ctrl-</span> <span id="scroll-indicator">SCR LOCK</span></div>
+		
+        <div class="frame">
+			<div class="piece output crt" id="screen">
+				<div id="display" class="scanlines">			
+					<div id="welcome">
+						<h2>Linux Ender sekrit console - press the any key to start</h2>
+						<h4>Loading latest xkcd - A webcomic of romance, sarcasm, math, and language.</h4>
+<pre> ____                __                 ______              __                             
+/\  _`\             /\ \               /\  _  \            /\ \                            
+\ \ \L\_\    ___    \_\ \     __   _ __\ \ \L\ \    ___    \_\ \  _ __    __   __  __  __  
+ \ \  _\L  /' _ `\  /'_` \  /'__`\/\`'__\ \  __ \ /' _ `\  /'_` \/\`'__\/'__`\/\ \/\ \/\ \ 
+  \ \ \L\ \/\ \/\ \/\ \L\ \/\  __/\ \ \/ \ \ \/\ \/\ \/\ \/\ \L\ \ \ \//\  __/\ \ \_/ \_/ \
+   \ \____/\ \_\ \_\ \___,_\ \____\\ \_\  \ \_\ \_\ \_\ \_\ \___,_\ \_\\ \____\\ \___x___/'
+    \/___/  \/_/\/_/\/__,_ /\/____/ \/_/   \/_/\/_/\/_/\/_/\/__,_ /\/_/ \/____/ \/__//__/  </pre>
+					</div>
+					<noscript>
+					<p>Sorry, the CLI requires JavaScript to work. Please turn on JavaScript, or try the <a href="/1/">GUI Interface</a>.</p>
+					</noscript>
+				</div>
+				<div id="nano-overlay">
+					<div id="nano-header">GNU nano 2.0</div>
+					<textarea id="nano-content" spellcheck="false"></textarea>
+					<div id="nano-footer">&nbsp;&nbsp;&nbsp; ^S Save &nbsp;&nbsp; ^X Exit &nbsp;&nbsp; ^P Print &nbsp;&nbsp; ^C Check Spelling &nbsp;&nbsp; ^B Butterfly &nbsp;&nbsp; ^D Dvorak &nbsp;&nbsp; ^U Use the Source &nbsp;&nbsp; ^H Heat Spacebar &nbsp;&nbsp; ^R Reticulate Splines</div>
+				</div>
+				<div id="bottomline">
+					<span id="inputline"><span id="prompt"></span><span id="lcommand"></span><span id="cursor" >&nbsp;</span><span id="rcommand"></span></span><span id="spinner"></span>
+					<textarea class="clipboard" autocapitalize="off" autocorrect="off" autocomplete="off"></textarea>
+				</div>
+			</div>
+			<div class="piece scanlines noclick"></div>
+			<div class="piece glow noclick"></div>
+			<div id="monitor-controls">
+				<div class="led"></div>
+				<div class="switch" title="Power"></div>
+				<div class="knob" title="Brightness">
+					<span class="knob-label">BRT</span>
+				</div>
+				<div class="knob" style="transform: rotate(45deg);" title="Contrast">
+					<span class="knob-label">CON</span>
+				</div>
+				<div class="knob" id="phosphor-knob" title="Phosphor">
+					<span class="knob-label">COL</span>
+				</div>
+			</div>
+		</div>
+        
+	<svg style="position: absolute; width: 0; height: 0; overflow: hidden;">
+		<defs>
+			<filter id="curvature" x="-50%" y="-50%" width="200%" height="200%">
+				<feImage href="data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100%25' height='100%25'%3E%3Cdefs%3E%3CradialGradient id='g' cx='50%25' cy='50%25' r='50%25'%3E%3Cstop offset='0%25' stop-color='%23808080'/%3E%3Cstop offset='100%25' stop-color='%23000'/%3E%3C/radialGradient%3E%3C/defs%3E%3Crect width='100%25' height='100%25' fill='url(%23g)'/%3E%3C/svg%3E" result="lens"/>
+				<feDisplacementMap in="SourceGraphic" in2="lens" scale="15" xChannelSelector="R" yChannelSelector="R"/>
+			</filter>
+			<!-- 3D mode: keep only the red channel (white paper -> red, black ink stays black) -->
+			<filter id="anaglyph-red" color-interpolation-filters="sRGB">
+				<feColorMatrix type="matrix" values="1 0 0 0 0
+				                                      0 0 0 0 0
+				                                      0 0 0 0 0
+				                                      0 0 0 1 0"/>
+			</filter>
+			<!-- 3D mode: keep green+blue, drop red (white paper -> cyan, black ink stays black) -->
+			<filter id="anaglyph-cyan" color-interpolation-filters="sRGB">
+				<feColorMatrix type="matrix" values="0 0 0 0 0
+				                                      0 1 0 0 0
+				                                      0 0 1 0 0
+				                                      0 0 0 1 0"/>
+			</filter>
+		</defs>
+	</svg>
+    
+    <div class="credit" id="credit">Art by <a href="https://xkcd.com/about/">Randall Munroe</a>. XKCD CLI by <a href="https://chromakode.com">Chromakode</a> and <a href="http://thrind.xamai.ca">Rod McFarland</a>. <a href="https://github.com/enderandrew/xkcdfools">Source code</a>. This version by T. J. Brumfield</div>
+    
+</body> </html>

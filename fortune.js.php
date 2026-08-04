@@ -1,0 +1,1 @@
+varfortune[0] = ["%c(@limegreen)",]; varfortune[1] = ["%c(@limegreen)",]; varfortune[2] = ["%c(@limegreen)",];
