@@ -1,0 +1,33 @@
+{
+"puzzle": [
+["_","_","s","o","f","t","w","a","r","e","_","_","_"],
+["c","_","_","_","_","w","_","_","_","_","_","_","_"],
+["i","_","_","_","_","i","_","s","_","s","_","_","_"],
+["a","_","_","c","_","l","_","p","_","u","_","d","_"],
+["o","_","c","a","l","i","f","o","r","n","i","a","_"],
+["c","_","_","r","_","g","_","n","_","f","_","r","_"],
+["i","_","_","p","_","h","_","g","_","l","_","k","_"],
+["a","l","b","e","r","t","_","e","_","o","_","n","_"],
+["o","_","_","d","_","_","_","b","_","w","_","e","_"],
+["_","c","h","i","c","a","g","o","_","e","_","s","_"],
+["_","_","_","e","_","_","_","b","_","r","_","s","_"],
+["m","m","m","m","m","m","_","_","_","_","_","_","_"],
+["_","_","_","_","_","_","_","_","_","_","_","_","_"]
+],
+"clues": {
+"across" : [
+{ "no" : "1", "key": "jRDuQasQlEXioxG6CatHBw==", "text" : "soft; computer; hardware; adobe; not hardware; sw; download; program; product; s; what it is; usual; programs; what is this; programa; what is it; what this is; what is this?; opposite of hardware; job; computers; work; what is it?; what are you downloading; computer programs; not hard; trial; s/w; same; product type; nothing; hi; hard; what; waresoft; SW; software1; profession; nicht hardware; business; ware; test; technology; standard; ss; softw; programme; programas; pc; name" },
+{ "no" : "8", "key": "JvAYNbkqz3+PszVFZo1Ggg==", "text" : "state; place; home; cali; State; ca; favorite state; my state; estado; usa; cal; CA; sun; LA; usual; oc; home state; city; USA; the oc; sunny; pais; hometown; favorite place; c; los angeles; holiday; america; where i was born; where; west coast; lugar; hotel; ciudad; us state; sunshine; born; birthplace; state of mind; state i live in; same; la; fav state; birth state; birth; where you live; where i live; where?; west; the usual" },
+{ "no" : "9", "key": "AH7mMs/kRog=", "text" : "name; dog; cat; middle name; dad; pet; husband; son; middle; father; my name; me; hund; al; street; nombre; einstein; usual; a; nom; boyfriend; nickname; my dog; brother; voornaam; hubby; bird; alb; papa; man; horse; first name; alberto; uncle; grandpa; grandfather; fat; dogs name; chien; Vorname; prenom; pet name; pes; grandad; Einstein; dad's name; dad's middle name; Dad; bert; same" },
+{ "no" : "10", "key": "ZIuM4L4eRI8=", "text" : "city; hometown; home; City; windy city; favorite city; bears; windy; town; place; birth city; home town; city of birth; born; birthplace; my city; illinois; cubs; ville; usual; bulls; chi; my kind of town; Home; usa; where i live; where were you born; where; home city; fav city; city i live in; birth place; windycity; Windy; team; sweet home; school; movie; big city; band; wind; state; musical; Hometown; dog; city you live in; city born in; city born; cidade; chitown" },
+{ "no" : "11", "key": "UeQnFZqE40U=", "text" : "m; m6; 6m; mm; mmm; mmmmm; nnnnnn; 6ms; 6; name; 123456; mmmm; aaaaaa; mx6; 6 m; yum; usual; mmmmmmm; ms; 6xm; six; pass; my name; mom; mmmmmmmmm; mike; medo; me; love; llllll; letter; 6 ms; 000000; six m; sixems; nnn; Ms; m's; mnm; m&m; meimeimei; max; mama; lol; lekker; first letter; 6m's; 6 m's; ??; ?" }
+],
+"down" : [
+{ "no" : "2", "key": "ha7HgThyWhjioxG6CatHBw==", "text" : "book; movie; edward; favorite book; film; vampire; bella; crepusculo; Book; favorite movie; fav book; vampires; twi; fav movie; cat; ??; t; edward cullen; saga; fave movie; new moon; fave book; time of day; zelda; usual; favourite book; Favorite Book; Edward Cullen; edward and bella; Edward; books; ????; evening; cullen; Bella; stars; star; pelicula; light; dusk; dog; dawn; night; love; libro; filme; favourite movie; zone; vampire movie; vampire book" },
+{ "no" : "3", "key": "WF20OASgSwjioxG6CatHBw==", "text" : "ciao; saluto; hello; saluti; saluta; salutami; hellohello; solita; ciaox2; ciao 2 volte; bye; ciaociaociao; ciao ciao; un saluto; saluto doppio; saluto2; saluta due volte; ciaociao1; ciao2; 2ciao; we; Saluto; saluta 2 volte; italia; io; hi; doppio saluto; ciaocia; ciao2volte; byebye; bo; ??????; saluta!; no; nessuno; lol; la solita; hihi; ciao x2; ciao?; c; boh; addio; 2 saluti; 2saluti; ????; virtus; vaffanculo; timothy; Tiggy" },
+{ "no" : "4", "key": "UGJqmoVfjukYdlwScL4nsQ==", "text" : "cartoon; yellow; sponge; squarepants; patrick; bob; pineapple; cartoon character; character; square; tv; yellow sponge; tv show; yellow square; under the sea; favorite character; favorite cartoon; Cartoon; sea; nick; Yellow; who lives in a pineapple under the sea?; square pants; sp; pineapple under the sea; cartoons; yellow man; who lives in a pineapple under the sea; spongy; sb; s; patricks friend; Patrick; favorite show; bikini bottom; yellow cartoon; underwater; show; schwamm; nickelodeon; who lives in a pineapple; schwammkopf; same; lol; fav cartoon; Who lives in a pineapple under the sea?; TV; spugna; pinapple; pants" },
+{ "no" : "5", "key": "eF53Ts9A11fxHUX3hQObgQ==", "text" : "flower; favorite flower; yellow; sun; Flower; usual; yellow flower; fav flower; plant; favourite flower; garden; sunny; summer; fave flower; seed; Favorite flower; blume; same; ????; Yellow; tattoo; Blume; seeds; dog; a flower; type of flower; nickname; favorite; wedding flower; pet; me; flor; wie immer; sunny flower; soleil; s; normal; kansas flower; happy; flowers; fleur; duh; wallpaper; Usual; tournesol; street; state flower; Sonnenblume; my favorite flower; my fav flower" },
+{ "no" : "6", "key": "yD1oY0TTcFzeyXSMrFwf/w==", "text" : "seize the day; seize; motto; latin; carpe; sieze the day; day; life; cd; usual; sieze; cogli l'attimo; seizetheday; tattoo; vive; vida; same; pluk de dag; nutze den tag; vive el momento; lema; la de siempre; vie; Seize the day; vive la vida; frase; the usual; standard; Seize; dia; dead poets; aprovecha el dia; tag; seize it; profite; poete; pelicula; normal; hola; f?nga dagen; attimo; aproveite o dia; aproveite; ?????; vive el dia; quote; orazio; live; latino; Latin" },
+{ "no" : "7", "key": "XdCutX3mIirioxG6CatHBw==", "text" : "dark; light; black; night; oscuridad; band; lol; d; shadow; me; oscuro; Dark; color; usual; same; opposite of light; not light; evil; ???; obscuridad; lightness; Light; dunkelheit; yami; none; no light; dunkel; darknes; comic; ?; shadows; password; Night; nickname; dog; dar; da; the usual; standard; same old; ness; jackie; everything; darknesss; dark?; blackness; ????; ??; yo; yahoo" }
+]}
+}

@@ -1,0 +1,32 @@
+{
+"puzzle": [
+["l","o","g","i","t","e","c","h","_","_","h","_","_"],
+["_","_","_","_","_","_","_","a","_","_","e","_","_"],
+["a","d","o","b","e","a","c","r","o","b","a","t","_"],
+["_","_","_","_","_","_","_","r","_","_","v","_","_"],
+["p","_","h","_","_","_","_","y","_","_","e","_","_"],
+["o","_","e","_","s","i","m","p","s","o","n","s","_"],
+["o","_","l","_","_","_","_","o","_","_","_","_","_"],
+["h","e","l","l","o","k","i","t","t","y","_","_","_"],
+["b","_","o","_","_","_","_","t","_","_","_","_","_"],
+["e","_","1","q","2","w","3","e","4","r","5","t","_"],
+["a","_","_","_","_","_","_","r","_","_","_","_","_"],
+["r","o","s","e","b","u","d","_","_","_","_","_","_"],
+["_","_","_","_","_","_","_","_","_","_","_","_","_"]
+],
+"clues": {
+"across" : [
+{ "no" : "1", "key": "OKNK2wu6lyzioxG6CatHBw==", "text" : "mouse; maus; keyboard; log; computer; webcam; logi; camera; speakers; Mouse; cam; souris; muis; Maus; lol; key; pc; usual; mus; logic; same; tastatur; speaker; raton; none; l; clavier; brand; wie immer; teclado; normal; company; comp; standard; logitech1; hi; asd; always; tastiera; Tastatur; my mouse; mouse brand; mice; hiiri; camara; password; ordinateur; music; merk; Marke" },
+{ "no" : "4", "key": "kOJNAM9HT0lvsncZ9qhSDQ==", "text" : "adobe; product; software; program; adobe acrobat; programa; product name; acrobat; software name; name; name of program; pdf; site; name of software; program name; aa; what is this; name of product; company; website; producto; logiciel; site name; download; acrobatadobe; AA; Adobe Acrobat; Adobe; reader; nombre del programa; what is it?; this; same; adobe product; what is this?; this software; this program; this product; adac; what is it; obvious; nome do programa; company name; adobeacroba; adobeacro; adobea; ado; what it is; What is this?; website name" },
+{ "no" : "7", "key": "mJWnMa3N0oTioxG6CatHBw==", "text" : "homer; tv; cartoon; tv show; bart; show; yellow; doh; usual; TV; gelb; the; sim; s; simp; favorite show; serie; fav show; yellow people; marge; Homer; the usual; simpson; fav tv show; none; TV Show; TV show; tvshow; simpsons1; lol; si; same; programme; homero; favourite tv show; dog; desenho; wie immer; tv serie; the simpsons; springfield; movie; jaune; film; fave show; Bart; tv program; tv-charmed; Tv; The" },
+{ "no" : "8", "key": "14YTw5zelPRi+aP/tQxcQA==", "text" : "cat; kitty; hello; meow; sanrio; hk; cartoon; katze; hi cat; favorite cat; hi; character; usual; kat; hello kitty; cute cat; favorite character; cute; Kitty; HK; gato; Cat; japan; a cat; toy; Sanrio; gatto; cats; same; pet; kittyhello; kitty cat; holagato; hicat; fav character; chat; sanrio cat; msn; Meow; lol; japanese cat; Hk; hi kitty; hello cat; Hello; h; gatita; favorite kitty; favorite cartoon character; dog" },
+{ "no" : "9", "key": "cSZM/nlchzyNmTIpq2dgSg==", "text" : "1q; 1q2w; qwerty; 12345; qwert; 1q5t; keyboard; ??; 1t; 1q2w3e4r; 1; 1q2w3e; ?????; 10; ???; usual; t5r4e3w2q1; ????; 1-5; 5; q; none; ask fiona or daniel; 1234; 123; teclado; numbers; myspace; 1q2; 12345qwert; tastiera; normal; lol; 5t4r3e2w1q; 15; 123456789; ?; zigzag; same; q1w2e3r4t5; password; no; key; hi; dog; azsxdcfvgb; always; 5t; 1234567890; 12" },
+{ "no" : "10", "key": "uki36SbRW4Y=", "text" : "flower; sled; dog; citizen kane; kane; rose; nickname; Citizen Kane; sims; Kane; usual; movie; Flower; orson; citizen; cat; the sims; the usual; same; rb; citizen cane; pet; flowers; bud; r; password; Orson; normal; mom; favorite flower; daughter; always; me; cow; columbo; welles; middle name; small flower; sleigh; red; orson wells; flower bud; CK; ciudadano kane; wells; usual password; The Sims; tattoo; Sled; Sims" }
+],
+"down" : [
+{ "no" : "2", "key": "VTnyxu1vLvMFqxOHFoFrxg==", "text" : "book; hp; harry; movie; wizard; harry potter; HP; favorite book; film; potter; libro; fav book; magic; pelicula; favourite book; Book; hogwarts; favorite movie; mago; fave book; peli; magia; h; filme; buch; livre; jkrowling; the boy who lived; Hp; hermione; Harry Potter; daniel radcliffe; character; book series; the usual; scar; rowling; ron; pelicula favorita; Movie; libro favorito; Favorite Book; fav movie; email; books; ???; Wizard; wand; msn; Hogwarts" },
+{ "no" : "3", "key": "1Je0zySeEpI=", "text" : "sky; god; hell; daughter; God; home; up; h; angels; jesus; clouds; up above; angel; place; langit; where i want to go; usual; paradise; ??; look up; baby; dog; above; cielo; nevaeh; name; hea; same; paradis; himmel; ????; me; kingdom; in the sky; blue; the sky; love; Jesus; he; GOD; destination; Where do you want to go?; where?; the usual; Sky; opposite of hell; not hell; normal; Himmel; future home" },
+{ "no" : "5", "key": "69GFHYTq0kTioxG6CatHBw==", "text" : "bear; nickname; winnie; pooh; honey; dog; disney; winnie the pooh; cartoon; character; tigger; favorite character; Winnie; pet; cat; winnie the; usual; same; me; pb; piglet; fav character; teddy; disney character; Bear; animal; favorite bear; Nickname; hunny; dogs name; normal; Disney; yellow; tiggers friend; pet name; nick name; loves honey; yellow bear; whinnie the pooh; silly old bear; name; daughter; cute; 100 acre wood; toy; pooh bear; poo; nick; eeyore; Disney Character" },
+{ "no" : "6", "key": "SqAz3UGmFiE=", "text" : "hi; hello; greeting; hi1; hey; goodbye; Hi; usual; bye; greetings; normal; hi one; hello one; h1; hola; hi there; Greeting; howdy; helloone; h; greet; 1; hello 1; goodbye2; same; hiya; greeting1; goodbye1; yo; myspace; Greetings; the usual; no; hi!; what; welcome; none; hola1; hione; hello2; same as usual; HI; Hello; greetings1; everything; bonjour; something; same as always; nothing; lol" }
+]}
+}
