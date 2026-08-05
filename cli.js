@@ -106,6 +106,263 @@ function typeSound() {
 	snd.play();
 }
 
+/* ============================================================
+   DOM — a small vanilla helper layer replacing the jQuery calls
+   this codebase actually used. Deliberately not a jQuery clone:
+   just the handful of operations present in cli.js/xkcd_cli.js,
+   so call sites stay one-liners during the migration away from
+   jQuery. jQuery is still loaded for the print() element-creation
+   contract; these helpers shrink everything around it.
+   ============================================================ */
+var DOM = (function () {
+	function qs(sel, root) { return (root || document).querySelector(sel); }
+	function qsa(sel, root) {
+		return Array.prototype.slice.call((root || document).querySelectorAll(sel));
+	}
+
+	// jQuery's :visible test — an element with no layout boxes.
+	function isVisible(el) {
+		return !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length));
+	}
+
+	function show(el) { if (el) el.style.display = ''; }
+	function hide(el) { if (el) el.style.display = 'none'; }
+	function toggle(el, state) { if (el) { if (state) show(el); else hide(el); } }
+
+	// jQuery's fadeIn/fadeOut default to 400ms opacity animations, with
+	// fadeOut ending at display:none. Reproduced with a CSS transition;
+	// the double rAF guarantees the browser paints the starting opacity
+	// as its own frame, otherwise the transition is skipped entirely.
+	function fadeIn(el, ms) {
+		if (!el) return;
+		ms = ms || 400;
+		el.style.display = '';
+		el.style.opacity = '0';
+		el.style.transition = 'opacity ' + ms + 'ms';
+		requestAnimationFrame(function () {
+			requestAnimationFrame(function () { el.style.opacity = '1'; });
+		});
+	}
+	function fadeOut(el, ms) {
+		if (!el) return;
+		ms = ms || 400;
+		el.style.transition = 'opacity ' + ms + 'ms';
+		el.style.opacity = '0';
+		window.setTimeout(function () { el.style.display = 'none'; }, ms);
+	}
+
+	/* Mirrors $.each's callback signature — fn(indexOrKey, value) with
+	   `this` bound to the value — so existing callbacks port unchanged.
+	   Array-likes iterate by index, plain objects by key. */
+	function each(collection, fn) {
+		if (!collection) return collection;
+		var isArrayLike = Array.isArray(collection) ||
+			(typeof collection.length === 'number' && typeof collection !== 'function' && !collection.nodeType);
+		if (isArrayLike) {
+			for (var i = 0; i < collection.length; i++) {
+				if (fn.call(collection[i], i, collection[i]) === false) break;
+			}
+		} else {
+			for (var k in collection) {
+				if (Object.prototype.hasOwnProperty.call(collection, k)) {
+					if (fn.call(collection[k], k, collection[k]) === false) break;
+				}
+			}
+		}
+		return collection;
+	}
+
+	/* Replaces jQuery's .triggerHandler(): a non-bubbling custom event.
+	   Native CustomEvents still reach jQuery-bound .on()/.bind() handlers
+	   (xkcd_cli.js listens for cli-load/cli-ready that way), so the
+	   listeners don't have to migrate at the same time. */
+	function trigger(el, name) {
+		if (!el) return;
+		el.dispatchEvent(new CustomEvent(name, { bubbles: false }));
+	}
+
+	/* Replaces jQuery's .animate({scrollTop: n}, speed, 'linear').
+	   Native scrollTo({behavior:'smooth'}) would be shorter but ignores
+	   config.scrollSpeed, so the linear tween is done by hand. Each call
+	   cancels the element's in-flight scroll first, matching the
+	   .stop(true, true) the old code used to avoid stacking one
+	   animation per print() during multi-line output. */
+	var _scrollRAF = new WeakMap();
+	function stopScroll(el) {
+		var handle = _scrollRAF.get(el);
+		if (handle) { cancelAnimationFrame(handle); _scrollRAF.delete(el); }
+	}
+	function animateScrollTop(el, target, ms) {
+		if (!el) return;
+		stopScroll(el);
+		var start = el.scrollTop;
+		var delta = target - start;
+		if (!ms || ms <= 0 || delta === 0) { el.scrollTop = target; return; }
+		var t0 = null;
+		function step(ts) {
+			if (t0 === null) t0 = ts;
+			var p = Math.min(1, (ts - t0) / ms);
+			el.scrollTop = start + delta * p;   // linear, as before
+			if (p < 1) {
+				_scrollRAF.set(el, requestAnimationFrame(step));
+			} else {
+				_scrollRAF.delete(el);
+			}
+		}
+		_scrollRAF.set(el, requestAnimationFrame(step));
+	}
+
+	/* Parses an author-written HTML literal into a real element — the
+	   vanilla stand-in for jQuery's $('<tag ...>') element creation.
+	   <template> is used rather than a throwaway <div> because template
+	   content parses table-context tags (<tr>, <td>, <th>) correctly,
+	   which innerHTML on a div silently drops.
+
+	   This is for STATIC literals in this codebase only. Never pass user
+	   input here — that's what the text-node paths in the command echo,
+	   echo, and the error handler are for. */
+	function el(html) {
+		var t = document.createElement('template');
+		t.innerHTML = String(html).trim();
+		return t.content.firstElementChild;
+	}
+
+	/* Creates <tag> and fills it — the stand-in for jQuery's
+	   $('<tag>').text(x) / $('<tag>').html(x) pattern. mode is kept
+	   explicit rather than inferred because several call sites
+	   intentionally pass markup (<a>, <br/>) and others intentionally
+	   pass plain text that must stay escaped. */
+	function elWith(tag, mode, value) {
+		var node = document.createElement(tag);
+		if (mode === 'html') node.innerHTML = value;
+		else node.textContent = value;
+		return node;
+	}
+
+	/* Applies a style object, replacing jQuery's .css({...}) form.
+	   jQuery accepted both camelCase and hyphenated property names;
+	   element.style only accepts camelCase via direct assignment and
+	   silently ignores 'line-height', so hyphenated keys are routed
+	   through setProperty instead. Bare numbers get 'px' for the
+	   dimension-ish properties jQuery also auto-suffixed. */
+	var UNITLESS = /^(zIndex|z-index|opacity|fontWeight|font-weight|lineHeight|line-height|flex|order|zoom)$/;
+	function style(node, props) {
+		if (!node) return node;
+		Object.keys(props).forEach(function (k) {
+			var v = props[k];
+			if (typeof v === 'number' && !UNITLESS.test(k)) v = v + 'px';
+			if (k.indexOf('-') !== -1) node.style.setProperty(k, v);
+			else node.style[k] = v;
+		});
+		return node;
+	}
+
+	return {
+		qs: qs, qsa: qsa, isVisible: isVisible, el: el, elWith: elWith, style: style,
+		show: show, hide: hide, toggle: toggle,
+		fadeIn: fadeIn, fadeOut: fadeOut,
+		each: each, trigger: trigger,
+		animateScrollTop: animateScrollTop, stopScroll: stopScroll
+	};
+}());
+
+/* ============================================================
+   Hotkeys — vanilla replacement for the jQuery Hotkeys plugin
+   (j.hotkeys.min.js), which is no longer loaded.
+
+   IMPORTANT: the names below are the *classic* ones this codebase
+   consumes — 13 is 'return' (not 'enter') and 145 is 'scroll' (not
+   'scrolllock'). Newer forks of the plugin renamed both, which would
+   silently kill the Enter binding and scroll-lock sticky key, since
+   cli.js binds 'return' and tests for 'scroll'.
+   ============================================================ */
+var Hotkeys = (function () {
+	var SPECIAL_KEYS = {
+		8: 'backspace', 9: 'tab', 13: 'return', 16: 'shift', 17: 'ctrl',
+		18: 'alt', 19: 'pause', 20: 'capslock', 27: 'esc', 32: 'space',
+		33: 'pageup', 34: 'pagedown', 35: 'end', 36: 'home', 37: 'left',
+		38: 'up', 39: 'right', 40: 'down', 45: 'insert', 46: 'del',
+		96: '0', 97: '1', 98: '2', 99: '3', 100: '4', 101: '5', 102: '6',
+		103: '7', 104: '8', 105: '9', 106: '*', 107: '+', 109: '-',
+		110: '.', 111: '/', 112: 'f1', 113: 'f2', 114: 'f3', 115: 'f4',
+		116: 'f5', 117: 'f6', 118: 'f7', 119: 'f8', 120: 'f9', 121: 'f10',
+		122: 'f11', 123: 'f12', 144: 'numlock', 145: 'scroll',
+		186: ';', 187: '=', 188: ',', 189: '-', 190: '.', 191: '/',
+		192: '`', 219: '[', 220: '\\', 221: ']', 222: "'"
+	};
+
+	// Input types that behave like a text field and should keep their own
+	// key handling.
+	var TEXT_ACCEPTING_TYPES = ['text', 'password', 'number', 'email', 'url',
+		'range', 'date', 'month', 'week', 'time', 'datetime',
+		'datetime-local', 'search', 'color', 'tel'];
+
+	/* Replicates the plugin's filtering, which cli.js actively depends on:
+	   a handler bound to `document` must NOT fire when the event targets a
+	   text input, unless it was bound directly to that input. This is why
+	   the mobile path only steals focus into the hidden .clipboard textarea
+	   on touch devices — with focus in a textarea, these shortcuts are
+	   intentionally suppressed. Dropping this filter would change desktop
+	   behavior the moment anything focused an input. */
+	function targetIsTextInput(boundTo, e) {
+		if (boundTo === e.target) return false;
+		if (/textarea|select/i.test(e.target.nodeName)) return true;
+		if (TEXT_ACCEPTING_TYPES.indexOf(e.target.type) > -1) return true;
+		if (e.target.getAttribute && e.target.getAttribute('contenteditable')) return true;
+		return false;
+	}
+
+	function nameFor(e) {
+		var code = (e.which !== undefined && e.which !== null) ? e.which : e.keyCode;
+		return SPECIAL_KEYS[code];
+	}
+
+	/* Wraps a handler so it only runs for a named key — the direct
+	   replacement for .on('keydown', Hotkeys.key('name', fn)). Returns a plain
+	   handler, so the existing .on('keydown', ...) chaining still works. */
+	function key(name, handler) {
+		return function (e) {
+			if (targetIsTextInput(this, e)) return;
+			if (nameFor(e) !== name) return;
+			return handler.apply(this, arguments);
+		};
+	}
+
+	return { specialKeys: SPECIAL_KEYS, name: nameFor, key: key };
+}());
+
+/* ============================================================
+   Konami — vanilla replacement for the jQuery konami plugin
+   (j.konami.min.js), which is no longer loaded. Same behavior:
+   watch keyup for the sequence, fire the callback, reset.
+   ============================================================ */
+var Konami = (function () {
+	var CODE = [38, 38, 40, 40, 37, 39, 37, 39, 66, 65];
+
+	function listen(fn, target) {
+		// Rolling window of the most recent keyups rather than a step
+		// counter. A counter desyncs on a false start -- pressing up an
+		// extra time before the real sequence, say -- because on a
+		// mismatch it can't know which earlier offset the pattern should
+		// restart from. Comparing the trailing window has no such state
+		// to get wrong.
+		var recent = [];
+		(target || document).addEventListener('keyup', function (e) {
+			var code = (e.which !== undefined && e.which !== null) ? e.which : e.keyCode;
+			recent.push(code);
+			if (recent.length > CODE.length) recent.shift();
+			if (recent.length < CODE.length) return;
+			for (var i = 0; i < CODE.length; i++) {
+				if (recent[i] !== CODE[i]) return;
+			}
+			recent.length = 0;
+			fn.call(this, e);
+		});
+	}
+
+	return { listen: listen, code: CODE };
+}());
+
 function entityEncode(str) {
 	str = str.replace(/&/g, '&amp;');
 	str = str.replace(/</g, '&lt;');
@@ -407,28 +664,32 @@ var TerminalShell = {
                                      return l.name.localeCompare(r.name);
                                 });
                         var tbl, td, tr;
-                        tbl = jQuery('<table border="0">');
-                        tr = jQuery('<tr>').addClass('odd');
+                        tbl = DOM.el('<table border="0">');
+                        tr = document.createElement('tr');
+                        tr.classList.add('odd');
                         tbl.append(tr);
-                        tr.append( jQuery('<th>').text("Command") )
-                          .append( jQuery('<th>').text("Description") )
-                        ;
+                        tr.append( DOM.elWith('th', 'text', "Command") );
+                        tr.append( DOM.elWith('th', 'text', "Description") );
                         for( key = 0; key < ar.length; ++key )
                         {
-                            tr = jQuery('<tr>').addClass( (key%2) ? 'odd' : 'even' );
+                            tr = document.createElement('tr');
+                            tr.classList.add( (key%2) ? 'odd' : 'even' );
                             tbl.append(tr);
-                            var a = jQuery('<a href="#">');
+                            var a = DOM.el('<a href="#">');
                             var obj = ar[key];
-                            a.text(obj.name);
-                            a.click( function click() {
-                                term.runCommand( jQuery(this).text() );
+                            a.textContent = obj.name;
+                            a.addEventListener('click', function click() {
+                                term.runCommand( this.textContent );
                             } );
-                            td = jQuery('<td>');
-                            tr.append( td.append(a) );
-                            td = jQuery('<td>');
+                            td = document.createElement('td');
+                            td.append(a);
+                            tr.append(td);
+                            td = document.createElement('td');
                             tr.append(td);
                             if( 'shortHelp' in obj.func )
                             {
+                                // shortHelp may be a string or a node; append
+                                // handles both, and strings stay text (not HTML).
                                 td.append(obj.func.shortHelp);
                             }
                         }
@@ -436,7 +697,7 @@ var TerminalShell = {
 		}, 
 		clear: function(terminal) {
 			terminal.clear();
-			$('#screen').css('background', 'url(blank.gif) center no-repeat');
+			DOM.qs('#screen').style.background = 'url(blank.gif) center no-repeat';
 		}
 	},
         /**
@@ -492,7 +753,7 @@ var TerminalShell = {
         */
 	process: function(terminal, cmd) {
 		try {
-			$.each(this.filters, (index, filter) => {
+			DOM.each(this.filters, (index, filter) => {
 				cmd = filter.call(this, terminal, cmd);
 			});
 			this.lastCommand = cmd;
@@ -507,7 +768,11 @@ var TerminalShell = {
 				ok = this.processSingle(terminal, segment.text);
 			}
 		} catch (e) {
-			terminal.printError('Command "'+cmd+'" threw: '+e);
+			// cmd is user input, so it can't be interpolated into a plain
+			// string: print()/printError() hand plain strings to
+			// insertAdjacentHTML, which would parse them as markup. A node
+			// built with textContent is inserted verbatim instead.
+			terminal.printError(DOM.elWith('span', 'text', 'Command "'+cmd+'" threw: '+e));
 			terminal.setWorking(false);
 		}
 	},
@@ -637,7 +902,7 @@ var TerminalShell = {
 		
 		if (isCommand) {
 			// --- COMMAND COMPLETION ---
-			$.each(this.tabSuggestions(), function(name) {
+			DOM.each(this.tabSuggestions(), function(name) {
 				if (name.startsWith(lastPart)) {
 					suggestions.push(name);
 				}
@@ -653,7 +918,7 @@ var TerminalShell = {
 			});
 	
 			// Find matches
-			$.each(files, function(index, name) {
+			DOM.each(files, function(index, name) {
 				if (name.startsWith(lastPart)) {
 					suggestions.push(name);
 				}
@@ -663,7 +928,9 @@ var TerminalShell = {
 		// 3. Handle Results
 		if (suggestions.length > 1) {
 			// Multiple matches: print them all
-			terminal.print($('<p>').addClass('command').text(terminal.config.prompt + terminal.buffer));
+			var echoP = DOM.elWith('p', 'text', terminal.config.prompt + terminal.buffer);
+			echoP.classList.add('command');
+			terminal.print(echoP);
 			terminal.print(suggestions.join('  '));
 			return null;
 		} else if (suggestions.length === 1) {
@@ -733,6 +1000,11 @@ var Terminal = {
 		scrollStep:			20,
                 /** Scroll speed (ms). */
 		scrollSpeed:		100,
+                /** How many px from the bottom still counts as "at the
+                    bottom" for auto-scroll purposes. Above this, new
+                    output no longer drags the view down, so scrollback
+                    stays put while you read it. */
+		scrollStickSlop:	40,
                 /** Background color of the cursor. */
 		bg_color:			'#000',
                 /** Foreround color of the cursor. */
@@ -827,7 +1099,7 @@ var Terminal = {
                 _indicators: {},
                 _indicator: function(key) {
                     if (!this._indicators[key]) {
-                        this._indicators[key] = jQuery('#' + key + '-indicator');
+                        this._indicators[key] = DOM.qs('#' + key + '-indicator');
                     }
                     return this._indicators[key];
                 },
@@ -837,7 +1109,7 @@ var Terminal = {
 				return; // already in this state — nothing to touch
 			}
 			this.keys[key] = state;
-			this._indicator(key).toggle(state);
+			DOM.toggle(this._indicator(key), state);
 		},
 		
 		toggle: function(key) {
@@ -849,7 +1121,7 @@ var Terminal = {
 		},
 		
 		resetAll: function(key) {
-			$.each(this.keys, (name, value) => {
+			DOM.each(this.keys, (name, value) => {
 				this.reset(name);
 			});
                 },
@@ -918,8 +1190,16 @@ var Terminal = {
 				}
 			};
 		}
-		jQuery(document)
-			.keypress(ifActive((e) => {	
+		/* Chainable shim so this long binding chain keeps its shape.
+		   addEventListener sets `this` to the element just like jQuery
+		   did, and every handler here reads only native event
+		   properties (which/keyCode/shiftKey/ctrlKey/preventDefault),
+		   so the handler bodies port unchanged. */
+		var docEvents = {
+			on: function (type, fn) { document.addEventListener(type, fn); return this; }
+		};
+		docEvents
+			.on('keypress', ifActive((e) => {	
                                 var character, letter;
 				if (e.which >= 32 && e.which <= 126) {   
 					character = String.fromCharCode(e.which);
@@ -994,19 +1274,19 @@ var Terminal = {
 					}
 				}
 			}))
-			.bind('keydown', 'return', ifActive(function(e) {
+			.on('keydown', Hotkeys.key('return', ifActive(function(e) {
 				if (term._searchActive) {
 					term._acceptReverseSearch();
 				} else {
 					term.processInputBuffer();
 				}
-			}))
-			.bind('keydown', 'esc', ifActive(function(e) {
+			})))
+			.on('keydown', Hotkeys.key('esc', ifActive(function(e) {
 				if (term._searchActive) {
 					term._cancelReverseSearch();
 				}
-			}))
-			.bind('keydown', 'backspace', ifActive(function(e) {
+			})))
+			.on('keydown', Hotkeys.key('backspace', ifActive(function(e) {
 				e.preventDefault();
 				if (term._searchActive) {
 					term._searchQuery = term._searchQuery.slice(0, -1);
@@ -1015,11 +1295,11 @@ var Terminal = {
 				} else {
 					term.deleteCharacter(e.shiftKey);
 				}
-			}))
-			.bind('keydown', 'del', ifActive(function(e) { term.deleteCharacter(true); }))
-			.bind('keydown', 'left', ifActive(function(e) { term.moveCursor(-1); }))
-			.bind('keydown', 'right', ifActive(function(e) { term.moveCursor(1); }))
-			.bind('keydown', 'up', ifActive(function(e) {
+			})))
+			.on('keydown', Hotkeys.key('del', ifActive(function(e) { term.deleteCharacter(true); })))
+			.on('keydown', Hotkeys.key('left', ifActive(function(e) { term.moveCursor(-1); })))
+			.on('keydown', Hotkeys.key('right', ifActive(function(e) { term.moveCursor(1); })))
+			.on('keydown', Hotkeys.key('up', ifActive(function(e) {
 				e.preventDefault();
 				if (e.shiftKey || term.sticky.keys.scroll) {
 					term.scrollLine(-1);
@@ -1028,8 +1308,8 @@ var Terminal = {
 				} else {
 					term.moveHistory(-1);
 				}
-			}))
-			.bind('keydown', 'down', ifActive(function(e) {
+			})))
+			.on('keydown', Hotkeys.key('down', ifActive(function(e) {
 				e.preventDefault();
 				if (e.shiftKey || term.sticky.keys.scroll) {
 					term.scrollLine(1);
@@ -1038,34 +1318,34 @@ var Terminal = {
 				} else {
 					term.moveHistory(1);
 				}
-			}))
-			.bind('keydown', 'pageup', ifActive(function(e) { term.scrollPage(-1); }))
-			.bind('keydown', 'pagedown', ifActive(function(e) { term.scrollPage(1); }))
-			.bind('keydown', 'home', ifActive(function(e) {
+			})))
+			.on('keydown', Hotkeys.key('pageup', ifActive(function(e) { term.scrollPage(-1); })))
+			.on('keydown', Hotkeys.key('pagedown', ifActive(function(e) { term.scrollPage(1); })))
+			.on('keydown', Hotkeys.key('home', ifActive(function(e) {
 				e.preventDefault();
 				if (e.ctrlKey || term.sticky.keys.ctrl) {
 					term.jumpToTop();
 				} else {
 					term.setPos(0);
 				}
-			}))
-			.bind('keydown', 'end', ifActive(function(e) {
+			})))
+			.on('keydown', Hotkeys.key('end', ifActive(function(e) {
 				e.preventDefault();
 				if (e.ctrlKey || term.sticky.keys.ctrl) {
 					term.jumpToBottom();
 				} else {
 					term.setPos(term.buffer.length);
 				}
-			}))
-/*			.bind('keydown', 'tab', function(e) {
+			})))
+/*			.on('keydown', Hotkeys.key('tab', function(e) {
 				e.preventDefault();
-			})*/
-            .bind('keydown', 'tab', ifActive(function(e) {
+			}))*/
+            .on('keydown', Hotkeys.key('tab', ifActive(function(e) {
                 e.preventDefault();
                 term.tabComplete();
-            }))
-			.keyup(function(e) {
-				var keyName = $.hotkeys.specialKeys[e.which];
+            })))
+			.on('keyup', function(e) {
+				var keyName = Hotkeys.name(e);
 				if (keyName in {'ctrl':true, 'alt':true, 'scroll':true}) {
 					term.sticky.toggle(keyName);
 				} else if (!(keyName in {'left':true, 'right':true, 'up':true, 'down':true})) {
@@ -1073,30 +1353,72 @@ var Terminal = {
 				}
 			});
 
-                var jqscr = jQuery(this.config.select.screen);
-		jQuery(window).resize(function(e) { jqscr.scrollTop(jqscr.prop('scrollHeight')); });
+                var jqscr = DOM.qs(this.config.select.screen);
+
+		/* Live resize / rotation handling.
+
+		   The layout itself is CSS, so it reflows on its own. Three
+		   things still need JS:
+
+		   1. On mobile, opening the keyboard shrinks the *visual*
+		      viewport but not the layout viewport, so a height:100%
+		      body keeps its full size and the input line ends up
+		      hidden behind the keyboard. Publishing the real visible
+		      height as --app-height lets the layout follow it.
+		   2. Whether to re-pin to the bottom is decided from the
+		      scroll position BEFORE the resize — rotating a device
+		      while reading scrollback shouldn't throw the reader back
+		      to the newest line.
+		   3. resize fires continuously while a window edge is dragged,
+		      so the work is coalesced into one rAF per frame. */
+		var resizeRAF = null;
+		function publishViewportHeight() {
+			var vv = window.visualViewport;
+			var h = vv ? vv.height : window.innerHeight;
+			document.documentElement.style.setProperty('--app-height', h + 'px');
+		}
+		function onViewportChange() {
+			var wasAtBottom = !jqscr ||
+				(jqscr.scrollHeight - jqscr.scrollTop - jqscr.clientHeight) <= Terminal.config.scrollStickSlop;
+			if (resizeRAF) cancelAnimationFrame(resizeRAF);
+			resizeRAF = requestAnimationFrame(function () {
+				resizeRAF = null;
+				publishViewportHeight();
+				if (wasAtBottom && jqscr) jqscr.scrollTop = jqscr.scrollHeight;
+			});
+		}
+
+		publishViewportHeight();
+		window.addEventListener('resize', onViewportChange);
+		window.addEventListener('orientationchange', onViewportChange);
+		if (window.visualViewport) {
+			// Fires for keyboard show/hide and pinch-zoom, which plain
+			// 'resize' does not reliably report on mobile browsers.
+			window.visualViewport.addEventListener('resize', onViewportChange);
+			window.visualViewport.addEventListener('scroll', onViewportChange);
+		}
 
 		this.setCursorState(true);
 		this.setWorking(false);
 		this.setPrompt(this.config.prompt);
 		// 1. Add the animation class
-		jqscr.addClass('crt-turn-on');
+		jqscr.classList.add('crt-turn-on');
 		
 		// 2. Wait 100ms for race condition
 		setTimeout(function() {
-			jqscr.triggerHandler('cli-load');
+			DOM.trigger(jqscr, 'cli-load');
 		}, 100);
 		
-		// 3. Listen for the end of the animation to clean up
-		jqscr.one('animationend webkitAnimationEnd oAnimationEnd MSAnimationEnd', function() {
-			jqscr.removeClass('crt-turn-on');
+		// 3. Listen for the end of the animation to clean up. The
+		// vendor-prefixed aliases jQuery listened for are long dead;
+		// plain 'animationend' covers every browser that can run this.
+		jqscr.addEventListener('animationend', function() {
+			jqscr.classList.remove('crt-turn-on');
 			// Force CSS to stay clean after animation
-			jqscr.css({
-				'opacity': '1',
-				'transform': 'none',
-				'filter': ''
-			});
-		});
+			jqscr.style.opacity = '1';
+			jqscr.style.transform = 'none';
+			jqscr.style.filter = '';
+		}, { once: true });
 	},
         /**
            Sets the terminal's prompt. p may be any object which can
@@ -1111,23 +1433,23 @@ var Terminal = {
             if (p === this._lastRenderedPrompt) {
                 return;
             }
-            jQuery(this.config.select.prompt).empty().append(p);
+            DOM.qs(this.config.select.prompt).replaceChildren(p instanceof Node ? p : document.createTextNode(String(p)));
             this._lastRenderedPrompt = p;
         },
 	setCursorState: function(state, fromTimeout) {
 		this.cursorBlinkState = state;
-                var jqcurs = jQuery(this.config.select.cursor);
+                var jqcurs = DOM.qs(this.config.select.cursor);
 		if (this.config.cursor_style == 'block') {
 			if (state) {
-				jqcurs.css({color:this.config.bg_color, backgroundColor:this.config.fg_color});
+				jqcurs.style.color = this.config.bg_color; jqcurs.style.backgroundColor = this.config.fg_color;
 			} else {
-				jqcurs.css({color:this.config.fg_color, background:'none'});
+				jqcurs.style.color = this.config.fg_color; jqcurs.style.background = 'none';
 			}
 		} else {
 			if (state) {
-				jqcurs.css('textDecoration', 'underline');
+				jqcurs.style.textDecoration = 'underline';
 			} else {
-				jqcurs.css('textDecoration', 'none');
+				jqcurs.style.textDecoration = 'none';
 			}
 		}
 		
@@ -1160,13 +1482,13 @@ var Terminal = {
 			right = this.buffer.substr(this.pos + 1, this.buffer.length - this.pos - 1);
 		}
 
-                var jqcurs = jQuery(this.config.select.cursor);
-		jQuery(this.config.select.lCommand).text(left);
-		jqcurs.text(underCursor);
+                var jqcurs = DOM.qs(this.config.select.cursor);
+		DOM.qs(this.config.select.lCommand).textContent = left;
+		jqcurs.textContent = underCursor;
 		if (underCursor == ' ') {
-			jqcurs.html('&nbsp;');
+			jqcurs.innerHTML = '&nbsp;';
 		}
-		jQuery(this.config.select.rCommand).text(right);
+		DOM.qs(this.config.select.rCommand).textContent = right;
 		this.setPrompt(this.config.prompt);
 		return;
 	},
@@ -1181,7 +1503,7 @@ var Terminal = {
             with only a prompt.
         */
 	clear: function() {
-		jQuery(this.config.select.display).html('');
+		DOM.qs(this.config.select.display).innerHTML = '';
 	},
 	
 	addCharacter: function(character) {
@@ -1394,28 +1716,28 @@ var Terminal = {
 	},
 
 	jumpToBottom: function() {
-                var jqscr = jQuery(this.config.select.screen);
-		// Snap any animation already in flight to its end and drop anything
-		// queued behind it, rather than stacking another animation on top.
-		// Without this, a burst of print() calls (ASCII art, multi-line
-		// output) queues one scrollTop animation per call.
-		jqscr.stop(true, true);
-		jqscr.animate({scrollTop: jqscr.prop('scrollHeight')}, this.config.scrollSpeed, 'linear');
+                var scr = DOM.qs(this.config.select.screen);
+		// animateScrollTop cancels any animation already in flight rather
+		// than stacking another on top. Without that, a burst of print()
+		// calls (ASCII art, multi-line output) would queue one scroll
+		// animation per call.
+		DOM.animateScrollTop(scr, scr.scrollHeight, this.config.scrollSpeed);
 	},
 
 	jumpToTop: function() {
-                var jqscr = jQuery(this.config.select.screen);
-		jqscr.animate({scrollTop: 0}, this.config.scrollSpeed, 'linear');
+                var scr = DOM.qs(this.config.select.screen);
+		DOM.animateScrollTop(scr, 0, this.config.scrollSpeed);
 	},
 	
 	scrollPage: function(num) {
-                var jqscr = jQuery(this.config.select.screen);
-		jqscr.animate({scrollTop: jqscr.scrollTop() + num * (jqscr.height() * .75)}, this.config.scrollSpeed, 'linear');
+                var scr = DOM.qs(this.config.select.screen);
+		DOM.animateScrollTop(scr, scr.scrollTop + num * (scr.clientHeight * .75), this.config.scrollSpeed);
 	},
 
 	scrollLine: function(num) {
-                var jqscr = jQuery(this.config.select.screen);
-		jqscr.scrollTop(jqscr.scrollTop() + num * this.config.scrollStep);
+                var scr = DOM.qs(this.config.select.screen);
+		DOM.stopScroll(scr);
+		scr.scrollTop = scr.scrollTop + num * this.config.scrollStep;
 	},
 
         /**
@@ -1438,14 +1760,32 @@ var Terminal = {
             var self = this;
             function prpush(jout, item) {
                 if( item instanceof Function ) item = item();
-                else if( ! (item instanceof jQuery) ) item = ''+item;
-                if( item ) jout.append(item);
+                if( item instanceof Node || item instanceof DocumentFragment ) {
+                    jout.append(item);          // nodes inserted verbatim
+                    return;
+                }
+                item = ''+item;
+                // Plain strings are PARSED AS HTML, which is deliberate:
+                // many commands emit markup like <br> and <a href>. Native
+                // .append() would escape them instead, so insertAdjacentHTML
+                // is required to preserve the old jQuery .append() behavior.
+                // Untrusted input must never reach here as a plain string —
+                // the command echo, echo, and the error handler all wrap it
+                // in a text node first.
+                if( item ) jout.insertAdjacentHTML('beforeend', item);
             }
             function pr(obj) {
-                jQuery(self.config.select.display).append(obj);
-                self.jumpToBottom();
+                // Only auto-scroll when the view is already at (or near)
+                // the bottom. Checked BEFORE appending, so that scrolling
+                // up to read earlier output isn't yanked back down the
+                // moment anything else prints. Explicit jumpToBottom()
+                // calls elsewhere still force the issue.
+                var scr = DOM.qs(self.config.select.screen);
+                var stick = !scr || (scr.scrollHeight - scr.scrollTop - scr.clientHeight) <= self.config.scrollStickSlop;
+                DOM.qs(self.config.select.display).append(obj);
+                if (stick) self.jumpToBottom();
             }
-            var out = jQuery('<p>');
+            var out = document.createElement('p');
             if(! arguments.length) {
                 pr(out);
                 return;
@@ -1470,14 +1810,33 @@ var Terminal = {
             var self = this;
             function prpush(jout, item) {
                 if( item instanceof Function ) item = item();
-                else if( ! (item instanceof jQuery) ) item = ''+item;
-                if( item ) jout.append(item);
+                if( item instanceof Node || item instanceof DocumentFragment ) {
+                    jout.append(item);          // nodes inserted verbatim
+                    return;
+                }
+                item = ''+item;
+                // Plain strings are PARSED AS HTML, which is deliberate:
+                // many commands emit markup like <br> and <a href>. Native
+                // .append() would escape them instead, so insertAdjacentHTML
+                // is required to preserve the old jQuery .append() behavior.
+                // Untrusted input must never reach here as a plain string —
+                // the command echo, echo, and the error handler all wrap it
+                // in a text node first.
+                if( item ) jout.insertAdjacentHTML('beforeend', item);
             }
             function pr(obj) {
-                jQuery(self.config.select.display).append(obj);
-                self.jumpToBottom();
+                // Only auto-scroll when the view is already at (or near)
+                // the bottom. Checked BEFORE appending, so that scrolling
+                // up to read earlier output isn't yanked back down the
+                // moment anything else prints. Explicit jumpToBottom()
+                // calls elsewhere still force the issue.
+                var scr = DOM.qs(self.config.select.screen);
+                var stick = !scr || (scr.scrollHeight - scr.scrollTop - scr.clientHeight) <= self.config.scrollStickSlop;
+                DOM.qs(self.config.select.display).append(obj);
+                if (stick) self.jumpToBottom();
             }
-            var out = jQuery('<p>').addClass('error');
+            var out = document.createElement('p');
+            out.classList.add('error');
             if(! arguments.length) {
                 pr(out);
                 return;
@@ -1520,10 +1879,22 @@ var Terminal = {
         */
 	processInputBuffer: function() {
                 if(this.config.copyCommandLineOnExec) {
-                    var prompt = (this.config.prompt instanceof jQuery)
-                        ? this.config.prompt.html(/*clone needed to avoid event-handling weirdness*/)
+                    var prompt = (this.config.prompt instanceof Node)
+                        ? this.config.prompt.cloneNode(true)
                         : ''+this.config.prompt;
-                    this.print(jQuery('<p>').addClass('command').append(prompt).append(this.buffer));
+                    // The buffer is whatever the user typed, so it must go in
+                    // as a text node: jQuery's .append() parses strings as
+                    // HTML, which made `<img src=x onerror=...>` execute when
+                    // echoed back here. The prompt above is site-controlled
+                    // and may legitimately contain markup, so it stays as-is.
+                    var cmdLine = document.createElement('p');
+                    cmdLine.classList.add('command');
+                    // prompt is site-controlled and may contain markup, so it
+                    // is parsed; the buffer is user input and must not be.
+                    if (prompt instanceof Node) cmdLine.append(prompt);
+                    else cmdLine.insertAdjacentHTML('beforeend', prompt);
+                    cmdLine.append(document.createTextNode(this.buffer));
+                    this.print(cmdLine);
                 }
                 var cmd = this.trim(this.buffer);
                 this.clearInputBuffer();
@@ -1540,7 +1911,7 @@ var Terminal = {
 	
 	setPromptActive: function(active) {
 		this.promptActive = active;
-		jQuery(this.config.select.inLine).toggle(this.promptActive);
+		DOM.toggle(DOM.qs(this.config.select.inLine), this.promptActive);
 	},
 
         /** When the terminal is 'working', it displays a "waiting..." animation
@@ -1548,26 +1919,41 @@ var Terminal = {
             not "working", the animation is disabled.
         */
 	setWorking: function(working) {
+		var spinnerEl = DOM.qs(this.config.select.spinner);
+		var screenEl = DOM.qs(this.config.select.screen);
 		if (working && !this._spinnerTimeout) {
-                    jQuery(this.config.select.display+' .command:last-child')
-                        .add(jQuery(this.config.select.bottomLine))
-                        .last()
-                        .append(jQuery(this.config.select.spinner));
+                    // The old chain was:
+                    //   $(display + ' .command:last-child')
+                    //     .add($(bottomLine)).last().append($(spinner))
+                    // jQuery's .add() sorts the combined set in document
+                    // order, so .last() meant "whichever of these two sits
+                    // later in the document" — determined explicitly here
+                    // rather than assuming it's always the bottom line.
+                    var candidates = DOM.qsa(this.config.select.display + ' .command:last-child');
+                    var bottomEl = DOM.qs(this.config.select.bottomLine);
+                    if (bottomEl) candidates.push(bottomEl);
+                    var host = candidates.reduce(function (later, el) {
+                        if (!later) return el;
+                        // DOCUMENT_POSITION_FOLLOWING: el comes after `later`
+                        return (later.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) ? el : later;
+                    }, null);
+                    if (host && spinnerEl) host.appendChild(spinnerEl);
+
                     this._spinnerTimeout = window.setInterval(() => {
-				if (!jQuery(this.config.select.spinner).is(':visible')) {
-					jQuery(this.config.select.spinner).fadeIn();
+				if (!DOM.isVisible(spinnerEl)) {
+					DOM.fadeIn(spinnerEl);
 				}
 				this.spinnerIndex = (this.spinnerIndex + 1) % this.config.spinnerCharacters.length;
-				jQuery(this.config.select.spinner).text(this.config.spinnerCharacters[this.spinnerIndex]);
+				if (spinnerEl) spinnerEl.textContent = this.config.spinnerCharacters[this.spinnerIndex];
 			}, this.config.spinnerSpeed);
 			this.setPromptActive(false);
-			jQuery(this.config.select.screen).triggerHandler('cli-busy');
+			DOM.trigger(screenEl, 'cli-busy');
 		} else if (!working && this._spinnerTimeout) {
 			clearInterval(this._spinnerTimeout);
 			this._spinnerTimeout = null;
-			jQuery(this.config.select.spinner).fadeOut();
+			DOM.fadeOut(spinnerEl);
 			this.setPromptActive(true);
-			jQuery(this.config.select.screen).triggerHandler('cli-ready');
+			DOM.trigger(screenEl, 'cli-ready');
 		}
 	},
         /**
@@ -1697,9 +2083,18 @@ var Terminal = {
             var src = this.config.componentPath+'cli.'+name+'.js';
             var self = this;
             self.debug("Loading command set ["+src+"]...");
-            jQuery.getScript( src, function() {
-                                  self.debug("Loaded command set ["+name+"].");
-                              });
+            // Was jQuery.getScript(). A plain <script> injection does the
+            // same job; the error branch is new — the old call had no
+            // failure handler, so a missing command set failed silently.
+            var tag = document.createElement('script');
+            tag.src = src;
+            tag.onload = function() {
+                self.debug("Loaded command set ["+name+"].");
+            };
+            tag.onerror = function() {
+                self.debug("Failed to load command set ["+name+"].");
+            };
+            document.head.appendChild(tag);
         },
         /** Works like print() but only outputs if this.config.debug
             is true. Each line of output is prefixed by an unspecified
@@ -1721,12 +2116,16 @@ var Terminal = {
    will not animate the typing-out of commands passed to it.
 */
 Terminal.runCommand.animate = true;
-jQuery(document).ready(function() {
-    $('#welcome').show();
+document.addEventListener('DOMContentLoaded', function() {
+    DOM.show(DOM.qs('#welcome'));
     document.onkeydown = function(e) {
         typeSound();
-        var inTextField = /^(textarea|input)$/i.test(e.target.nodeName) || $(e.target).attr('contenteditable');
-        if (!inTextField && $.hotkeys.specialKeys[e.keyCode] == 'backspace') {
+        // Separate from typeSound on purpose: this is a hook for modes.js
+        // (currently hacker mode's hackertyper-style reveal) to react to
+        // genuine keystrokes, not another sound effect.
+        if (typeof onModeKeystroke === 'function') onModeKeystroke(e);
+        var inTextField = /^(textarea|input)$/i.test(e.target.nodeName) || (e.target.getAttribute && e.target.getAttribute('contenteditable'));
+        if (!inTextField && Hotkeys.name(e) == 'backspace') {
             // Outside real inputs, only block the browser's back-navigation.
             return false;
         }
@@ -1737,25 +2136,25 @@ jQuery(document).ready(function() {
 
     // 1. POWER BUTTON
     var isPowerOn = true;
-    $('.switch').click(function() {
-        var $screen = $('#screen');
-        var $led = $('.led');
+    DOM.qs('.switch').addEventListener('click', function() {
+        var screenEl = DOM.qs('#screen');
+        var ledEl = DOM.qs('.led');
         
 			if (isPowerOn) {
             // --- TURN OFF ---
             if (typeof click === 'function') click();
             
             // 1. Kill the LED
-            $led.addClass('off');
+            ledEl.classList.add('off');
             
             // 2. Trigger Animation
-            $screen.addClass('turn-off');
+            screenEl.classList.add('turn-off');
             
             // 3. Wait for animation to finish, then hard-hide
             // Using 'one' ensures this listener runs only once for this specific event
-            $screen.one('animationend webkitAnimationEnd oAnimationEnd MSAnimationEnd', function() {
-                $screen.css('opacity', 0);
-            });
+            screenEl.addEventListener('animationend', function() {
+                screenEl.style.opacity = 0;
+            }, { once: true });
             
             isPowerOn = false;
         } else {
@@ -1764,16 +2163,16 @@ jQuery(document).ready(function() {
             if (typeof click === 'function') click();
             
             // 2. Light the LED
-            $led.removeClass('off');
+            ledEl.classList.remove('off');
             
             // 3. Reset Screen State
-            $screen.removeClass('turn-off');
-            $screen.css('opacity', 1);
+            screenEl.classList.remove('turn-off');
+            screenEl.style.opacity = 1;
             
             // 4. Trigger Turn-On Animation
-            $screen.addClass('crt-turn-on');
-            $screen.one('animationend webkitAnimationEnd oAnimationEnd MSAnimationEnd', function() {
-                $screen.removeClass('crt-turn-on');
+            screenEl.classList.add('crt-turn-on');
+            screenEl.addEventListener('animationend', function() {
+                screenEl.classList.remove('crt-turn-on');
             });
             
             isPowerOn = true;
@@ -1785,18 +2184,18 @@ jQuery(document).ready(function() {
     var brtClasses = ['', 'brt-high', 'brt-low'];
     var brtAngles = [0, 45, -45]; // Center, Right, Left
 
-    $('.knob[title="Brightness"]').click(function() {
+    DOM.qs('.knob[title="Brightness"]').addEventListener('click', function() {
         // Increment state
         brtState = (brtState + 1) % brtClasses.length;
         
         // Rotate Knob
-        $(this).css('transform', 'rotate(' + brtAngles[brtState] + 'deg)');
+        this.style.transform = 'rotate(' + brtAngles[brtState] + 'deg)';
         
         // Apply FX to Screen
-        var $screen = $('#screen');
-        $screen.removeClass(brtClasses.join(' ')); // Remove all brightness classes
+        var screenEl = DOM.qs('#screen');
+        brtClasses.filter(Boolean).forEach(function (c) { screenEl.classList.remove(c); });
         if (brtClasses[brtState]) {
-            $screen.addClass(brtClasses[brtState]);
+            screenEl.classList.add(brtClasses[brtState]);
         }
         
         if (typeof click === 'function') click();
@@ -1809,17 +2208,17 @@ jQuery(document).ready(function() {
     var conAngles = [0, 45, -45];
 
     // Initialize the visual state to match your screenshot
-    $('.knob[title="Contrast"]').css('transform', 'rotate(' + conAngles[conState] + 'deg)');
+    DOM.qs('.knob[title="Contrast"]').style.transform = 'rotate(' + conAngles[conState] + 'deg)';
 
-    $('.knob[title="Contrast"]').click(function() {
+    DOM.qs('.knob[title="Contrast"]').addEventListener('click', function() {
         conState = (conState + 1) % conClasses.length;
         
-        $(this).css('transform', 'rotate(' + conAngles[conState] + 'deg)');
+        this.style.transform = 'rotate(' + conAngles[conState] + 'deg)';
         
-        var $screen = $('#screen');
-        $screen.removeClass(conClasses.join(' '));
+        var screenEl = DOM.qs('#screen');
+        conClasses.filter(Boolean).forEach(function (c) { screenEl.classList.remove(c); });
         if (conClasses[conState]) {
-            $screen.addClass(conClasses[conState]);
+            screenEl.classList.add(conClasses[conState]);
         }
         
         if (typeof click === 'function') click();
@@ -1834,12 +2233,12 @@ jQuery(document).ready(function() {
         // Keep the knob in sync however the palette gets changed —
         // by clicking it, or by the `phosphor` command.
         Phosphor.onChange(function (palette) {
-            $('#phosphor-knob').css('transform', 'rotate(' + phosAngles[palette.id] + 'deg)');
+            DOM.qs('#phosphor-knob').style.transform = 'rotate(' + phosAngles[palette.id] + 'deg)';
         });
-        $('#phosphor-knob').css('transform', 'rotate(' + phosAngles[Phosphor.current().id] + 'deg)');
+        DOM.qs('#phosphor-knob').style.transform = 'rotate(' + phosAngles[Phosphor.current().id] + 'deg)';
     }
 
-    $('#phosphor-knob').click(function() {
+    DOM.qs('#phosphor-knob').addEventListener('click', function() {
         if (!window.Phosphor) return;
         var palette = Phosphor.next();
 
@@ -1852,7 +2251,7 @@ jQuery(document).ready(function() {
 
 // --- MOBILE KEYBOARD SUPPORT ---
 		
-		var $clipboard = $('.clipboard');
+		var clipboardEl = DOM.qs('.clipboard');
 
 		// Only steal focus into the hidden textarea on touch devices. Doing
 		// this unconditionally breaks desktop: once focus sits inside a
@@ -1864,22 +2263,35 @@ jQuery(document).ready(function() {
 		if (isTouchDevice) {
 
 		// 1. Force Focus on Tap
-		// When the user taps the CRT screen, focus the hidden textarea to show the keyboard.
-		jQuery(Terminal.config.select.screen).click(function(e) {
-			// Only force focus if we are not clicking a clickable link/button
-			if (!$(e.target).closest('.click-link, .click-command, .switch, .knob').length) {
-				$clipboard.focus();
+		// Focus the hidden textarea so the virtual keyboard opens.
+		// Bound to BOTH touchend and click: iOS Safari doesn't reliably
+		// fire click on a plain, non-interactive <div> like #screen, and
+		// focus() only raises the keyboard when called synchronously
+		// inside a real user-gesture handler. touchend is what actually
+		// arrives on touch; click covers hybrid/stylus devices.
+		function focusClipboard(e) {
+			// Don't steal focus from genuinely clickable UI.
+			if (e.target.closest && e.target.closest('.click-link, .click-command, .switch, .knob, a, button, textarea, input')) {
+				return;
 			}
-		});
+			var el = clipboardEl;
+			if (!el) return;
+			// Must be synchronous within the gesture — no setTimeout.
+			try { el.focus({ preventScroll: true }); } catch (err) { el.focus(); }
+		}
+
+		var screenForFocus = DOM.qs(Terminal.config.select.screen);
+		screenForFocus.addEventListener('touchend', focusClipboard);
+		screenForFocus.addEventListener('click', focusClipboard);
 
 		// 2. Handle Virtual Keyboard Input
 		// Mobile keyboards trigger 'input', not 'keypress'.
-		$clipboard.on('input', function(e) {
-			var val = $(this).val();
+		clipboardEl.addEventListener('input', function(e) {
+			var val = this.value;
 			
 			// Detect Backspace (modern browsers)
 			// 'deleteContentBackward' is the standard event for backspace on mobile
-			if (e.originalEvent.inputType === 'deleteContentBackward') {
+			if (e.inputType === 'deleteContentBackward') {
 				Terminal.deleteCharacter(false);
 			} 
 			else if (val) {
@@ -1894,29 +2306,30 @@ jQuery(document).ready(function() {
 						Terminal.addCharacter(c);
 						// Optional: play sound (if audio context allows on mobile)
 						if(typeof typeSound === 'function') typeSound();
+						if(typeof onModeKeystroke === 'function') onModeKeystroke();
 					}
 				}
 			}
 			
 			// Clear the trap so it's ready for the next character
-			$(this).val('');
+			this.value = '';
 		});
 
 		// 3. Fallback for "Go/Enter" keys on some Android keyboards
-		$clipboard.on('keydown', function(e) {
+		clipboardEl.addEventListener('keydown', function(e) {
 			if (e.keyCode === 13) {
 				e.preventDefault();
 				Terminal.processInputBuffer();
-				$(this).val('');
+				this.value = '';
 			}
 		});
 
 		} // isTouchDevice
 
     // Handle Paste Events for the Command Line
-    $(document).bind('paste', function(e) {
+    document.addEventListener('paste', function(e) {
         // 1. If we are in Nano (or any real textarea), let the browser handle it naturally.
-        if ($(e.target).is('textarea, input')) {
+        if (e.target.matches && e.target.matches('textarea, input')) {
             return;
         }
 

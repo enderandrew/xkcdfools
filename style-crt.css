@@ -188,7 +188,29 @@ div#credit{
     padding-top:1em;
     right:0;
     color:var(--phosphor);
-    text-align:right
+    text-align:right;
+    /* #credit lives outside .frame (a direct child of body, positioned
+       against the raw viewport, not the frame's own box), so it never
+       inherited .frame's pointer-events:none the way #monitor-controls'
+       ancestor chain does -- it was fully clickable across its whole
+       bounding box, not just its visible text. Being later in the DOM
+       than .frame, that box paints on top, so it was silently
+       intercepting clicks meant for the knobs beneath it. none here,
+       auto again on the <a> tags below, keeps the credit links
+       clickable while letting everything else pass through. */
+    pointer-events:none;
+    /* Its own font-size, decoupled from the fluid html root added for
+       responsive layout: without this it inherited that root directly,
+       and at wide viewports that's now as large as 20px (versus the
+       flat ~16px it always rendered at before), which was enough to
+       wrap this long attribution line to a second line it used to fit
+       on one. A much gentler slope keeps it comfortably small at
+       essentially every width; the phone breakpoint further down still
+       shrinks it relative to whatever this yields. */
+    font-size:clamp(10px, 0.5rem + 0.15vw, 14px)
+}
+div#credit a{
+    pointer-events:auto
 }
 div#credit:hover{
     opacity:.75
@@ -206,6 +228,15 @@ div#credit:hover{
     box-sizing:border-box
 }
 html{
+    /* Single lever for the whole CRT: the frame border, the chin, the
+       screen padding and the text are all expressed in rem/em, so making
+       the root size fluid scales the entire assembly with the viewport
+       instead of leaving a fixed-size terminal marooned in the corner of
+       a large display. clamp() floors it at a readable size on phones and
+       caps it so a 4K monitor doesn't get a comically thick bezel.
+       16px falls inside this range, so typical desktop widths render
+       exactly as they did before. */
+    font-size: clamp(11px, 0.55rem + 0.55vw, 20px);
     height:100%
 }
 body{
@@ -220,13 +251,19 @@ body{
     "SCAN" 0;
     -webkit-font-smoothing:none;
     line-height:1.2;
-    height:100%;
+    /* --app-height is published by cli.js from visualViewport, so the
+       layout tracks the *visible* area rather than the layout viewport.
+       That matters when a mobile keyboard opens: without it the body
+       stays full-height and the input line hides behind the keyboard.
+       The 100% fallback covers the pre-script and no-visualViewport
+       cases, so nothing here depends on the JS having run. */
+    height: var(--app-height, 100%);
     margin:0
 }
 /* Several modes put a filter, transform, or animation using transform
    directly on body (mode-lighter, mode-dark, mode-blurry, mode-grayscale,
-   mode-greyscale, mode-dorian, mode-antipodes, mode-boat, mode-hacker,
-   mode-spaceopera). Any of those properties turns body into the
+   mode-greyscale, mode-dorian, mode-antipodes, mode-boat, mode-spaceopera).
+   Any of those properties turns body into the
    containing block for its position:absolute/fixed descendants
    (.frame, #pagealert, #indicators, #credit). Without an explicit
    height above, body's own auto height collapses to ~0 the instant
@@ -247,6 +284,15 @@ h1{
 /* Update your existing .frame class */
 .frame {
     background-color: transparent;
+    /* #screen sits at z-index:-1 so this element's inset "tube depth"
+       shadow paints over it. That only works safely if .frame is its own
+       stacking context — otherwise the negative z-index escapes to the
+       root and the screen ends up behind <body>'s box, which silently
+       eats every click and wheel event aimed at the terminal (the bezel
+       knobs kept working because they sit at a positive z-index:2000).
+       This became live when body gained height:100%; before that, body's
+       auto height collapsed to ~0 and its box covered nothing. */
+    z-index: 0;
     /* Create a slightly asymmetrical curve for that CRT look */
     border-radius: 20px; 
     border: 1rem solid;
@@ -587,11 +633,33 @@ div {
     padding: 0;
 }
 
-.clipboard
- {
-    opacity: 0;
-    width: 100%;
-    height: 0px;
+/* The hidden textarea that captures virtual-keyboard input on touch
+   devices. It must be *focusable and non-zero-sized*: mobile browsers
+   treat a 0x0 (or display:none / visibility:hidden) element as not
+   visible and silently refuse to open the keyboard for it, which is
+   why height:0 stopped this working. 1px is enough. font-size:16px
+   matters too — iOS Safari zooms the whole page when focusing an input
+   under 16px, which wrecks the fixed CRT layout. */
+.clipboard {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    outline: none;
+    resize: none;
+    overflow: hidden;
+    z-index: 1;
+    font-size: 16px;
+    line-height: 1;
+    opacity: 0.01;
+    background: transparent;
+    color: transparent;
+    caret-color: transparent;
+    -webkit-text-fill-color: transparent;
 }
 
 textarea {
@@ -786,6 +854,30 @@ div#pagealert {
     background: transparent;
 }
 
+/* ...except the display itself, which is scrollable history. With the
+   bar fully hidden there was no hint that scrollback existed at all, so
+   #screen gets a thin phosphor-tinted one. Deliberately subtle: it should
+   read as part of the CRT, not as browser chrome. */
+#screen {
+    scrollbar-width: thin;                                  /* Firefox */
+    scrollbar-color: var(--phosphor) transparent;
+}
+#screen::-webkit-scrollbar {
+    width: 6px;
+    background: transparent;
+}
+#screen::-webkit-scrollbar-thumb {
+    background: var(--phosphor);
+    opacity: .4;
+    border-radius: 3px;
+}
+#screen::-webkit-scrollbar-thumb:hover {
+    background: var(--phosphor-alt, var(--phosphor));
+}
+#screen::-webkit-scrollbar-track {
+    background: transparent;
+}
+
 .piece.scanlines, .piece.glow {
     z-index: 100; /* Must be higher than #screen (which is 1) */
     pointer-events: none; /* Let clicks pass through to the terminal */
@@ -811,12 +903,15 @@ div#pagealert {
 /* 2. THE KNOB CONTAINER */
 #monitor-controls {
     position: absolute;
-    bottom: -35px;
-    right: 30px;
-    height: 30px;
+    /* rem, not px, so the bezel furniture scales with the fluid root
+       size along with the chin it sits in. Values are the previous px
+       divided by 16, i.e. identical at a 16px root. */
+    bottom: -2.1875rem;
+    right: 1.875rem;
+    height: 1.875rem;
     display: flex;
     align-items: center;
-    gap: 15px;
+    gap: 0.9375rem;
     z-index: 2000;
     
     /* FIX: Re-enable clicking so the buttons work! */
@@ -825,8 +920,8 @@ div#pagealert {
 
 /* 3. THE POWER SWITCH (Square push-button) */
 .switch {
-    width: 30px;
-    height: 18px;
+    width: 1.875rem;
+    height: 1.125rem;
     background: #1a1a1a;
     border-top: 2px solid #333; /* Highlight */
     border-bottom: 2px solid #000; /* Shadow */
@@ -846,18 +941,18 @@ div#pagealert {
 }
 /* The Green Power LED */
 .led {
-    width: 8px;
-    height: 8px;
+    width: 0.5rem;
+    height: 0.5rem;
     background-color: var(--phosphor-led);
     border-radius: 50%;
     box-shadow: 0 0 5px var(--phosphor-led), inset 1px 1px 2px rgba(255,255,255,0.5);
-    margin-right: 5px;
+    margin-right: 0.3125rem;
 }
 
 /* 4. THE ROTARY KNOBS (Round dials) */
 .knob {
-    width: 22px;
-    height: 22px;
+    width: 1.375rem;
+    height: 1.375rem;
     border-radius: 50%;
     background: radial-gradient(circle, #2a2a2a 0%, #111 100%);
     border: 1px solid #000;
@@ -881,11 +976,11 @@ div#pagealert {
 /* Label text (optional, small text below knobs) */
 .knob-label {
     position: absolute;
-    bottom: -12px;
+    bottom: -0.75rem;
     left: 50%;
     transform: translateX(-50%);
     color: #444;
-    font-size: 8px;
+    font-size: 0.5rem;
     font-family: sans-serif;
     text-transform: uppercase;
     text-shadow: 0 1px 0 rgba(255,255,255,0.1);
@@ -1007,10 +1102,10 @@ body.mode-origami #monitor-controls div { transform: none; }
 body.mode-ink div { mix-blend-mode: luminosity; }
 body.mode-ink img.comic { filter: blur(.5px); }
 
-html.mode-hacker { background: #000; }
-body.mode-hacker {
-    filter: grayscale(1) brightness(.9) blur(.5px) invert(1) contrast(4.5) sepia(1) saturate(15) hue-rotate(40deg);
-}
+/* hacker mode used to live here as a body filter; it's now a real
+   hackertyper-style takeover implemented in modes.js (see #hacker-feed
+   below), and deliberately applies no colour filter of its own. */
+#hacker-feed { line-height: 1.35; }
 
 /* --- 3D: red/cyan anaglyph. modes.js clones each comic into a
        .glasses wrapper; these rules tint and offset the two copies. --- */
@@ -1109,4 +1204,136 @@ canvas.stained-glass-canvas {
    (cross-origin canvases are unreadable) — approximate the look. */
 body.mode-stainedglass img.comic.stained-glass-fallback {
     filter: saturate(4) hue-rotate(200deg) contrast(1.4);
+}
+
+/* ============================================================
+   RESPONSIVE LAYOUT
+
+   The CRT is one absolutely-positioned assembly (.frame at 96% of
+   the viewport, #screen filling it), so it already stretches with
+   the window — the problems on small screens are proportional, not
+   structural: a 1rem/3rem bezel and 3rem/2rem screen padding eat a
+   phone's entire width, and the chin furniture crowds the display.
+
+   Everything below trims those proportions at smaller sizes. All of
+   it is plain CSS, so it re-applies live on window resize and device
+   rotation with no JS involvement.
+   ============================================================ */
+
+/* --- Tablets and small laptops --- */
+@media (max-width: 1024px) {
+    #screen {
+        padding: 2rem 1.5rem;
+    }
+}
+
+/* --- Phones (portrait) ---------------------------------------
+   Below this the bezel costs more than it's worth: thin it down,
+   reclaim the padding, and let the tube fill nearly the viewport. */
+@media (max-width: 640px) {
+    .frame {
+        top: 0.5%;
+        left: 0.5%;
+        width: 99%;
+        height: 99%;
+        border-width: 0.5rem 0.5rem 2.25rem 0.5rem;
+        border-radius: 10px;
+    }
+    #screen {
+        padding: 1rem 0.75rem;
+    }
+    /* The chin still exists, so keep the controls in it but tighter. */
+    #monitor-controls {
+        right: 0.75rem;
+        gap: 0.6rem;
+        bottom: -1.75rem;
+    }
+    /* Credit line is decorative; on a phone it competes with content. */
+    div#credit {
+        font-size: 0.85em;
+        line-height: 1.2;
+    }
+}
+
+/* --- Very narrow phones --------------------------------------
+   At this width the knob cluster no longer fits beside the chin's
+   rounded corner without overlapping the tube. The `phosphor` and
+   `mode` commands do everything the knobs do, so hiding them costs
+   no functionality. --- */
+@media (max-width: 380px) {
+    #monitor-controls {
+        display: none;
+    }
+    .frame {
+        border-width: 0.4rem;
+        border-radius: 8px;
+    }
+    #screen {
+        padding: 0.75rem 0.5rem;
+    }
+}
+
+/* --- Short viewports (landscape phones, split screen) ---------
+   Height is the scarce axis here, not width: a 3rem chin plus 3rem
+   of vertical padding can leave only a couple of visible lines. --- */
+@media (max-height: 480px) {
+    .frame {
+        top: 0.5%;
+        height: 99%;
+        border-width: 0.4rem 0.75rem 1.75rem 0.75rem;
+    }
+    #screen {
+        padding: 0.6rem 1rem;
+    }
+    #monitor-controls {
+        bottom: -1.4rem;
+        height: 1.4rem;
+    }
+    .knob-label {
+        display: none;   /* no vertical room beneath the knobs */
+    }
+}
+
+/* --- Very short (keyboard open on a landscape phone) ---------- */
+@media (max-height: 360px) {
+    .frame {
+        border-width: 0.3rem 0.5rem 0.3rem 0.5rem;  /* chin removed */
+    }
+    #monitor-controls {
+        display: none;
+    }
+    #screen {
+        padding: 0.4rem 0.6rem;
+    }
+}
+
+/* --- Coarse pointers (touch) ---------------------------------
+   Clickable command/link spans are sized for a mouse. Give them a
+   real touch target without changing how they look on desktop. --- */
+@media (pointer: coarse) {
+    .click-command,
+    .click-link {
+        padding: 0.15em 0.1em;
+    }
+    /* A visible scrollbar matters more here — touch has no wheel and
+       no keyboard PageUp, so the bar is the main scrollback affordance. */
+    #screen::-webkit-scrollbar {
+        width: 10px;
+    }
+}
+
+/* --- Respect reduced-motion --------------------------------------
+   The CRT flicker, glow pulse and boot sweep are decorative. Someone
+   who has asked their OS for less motion should not have to sit
+   through them; the terminal itself works identically without. --- */
+@media (prefers-reduced-motion: reduce) {
+    .output,
+    .glow,
+    .crt-boot-sequence,
+    .crt-turn-on {
+        animation: none !important;
+    }
+    #screen {
+        scroll-behavior: auto;
+    }
 }

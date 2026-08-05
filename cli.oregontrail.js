@@ -365,7 +365,45 @@ var OregonTrail = {
     }
 };
 
+// --- LAUNCHER: ask text or graphics before starting anything ---
+function launchOregonTrail(term) {
+    var originalProcess = TerminalShell.process;
+    var originalPrompt = term.config.prompt;
+
+    function restoreShell() {
+        TerminalShell.process = originalProcess;
+        term.setPrompt(originalPrompt);
+    }
+
+    term.print(" ");
+    term.print("THE OREGON TRAIL");
+    term.print("Play in (t)ext, right here, or (g)raphics, in a new tab?");
+    term.setPrompt('[t/g, or q to cancel]> ');
+
+    // Same hijack OregonTrail.init() itself uses below, so the mode-select
+    // prompt and the game share one input-routing mechanism rather than
+    // needing a second, parallel one.
+    TerminalShell.process = function (term, cmd) {
+        var choice = cmd.trim().toLowerCase();
+        if (choice === 't' || choice === 'text' || choice === '1') {
+            restoreShell();
+            OregonTrail.init(term);
+        } else if (choice === 'g' || choice === 'graphics' || choice === '2') {
+            restoreShell();
+            term.print("Opening the graphical Oregon Trail in a new tab...");
+            window.open('https://enderandrew.com/oregon-trail', '_newtab');
+        } else if (choice === 'q' || choice === 'quit' || choice === 'exit') {
+            restoreShell();
+            term.print("Maybe next time, pioneer.");
+        } else {
+            term.print("Please type t for text, g for graphics, or q to cancel.");
+        }
+    };
+}
+
 // Register command
-TerminalShell.commands['oregon'] = function(term) {
-    OregonTrail.init(term);
+TerminalShell.commands['oregon'] =
+TerminalShell.commands['oregontrail'] =
+TerminalShell.commands['oregon-trail'] = function(term) {
+    launchOregonTrail(term);
 };

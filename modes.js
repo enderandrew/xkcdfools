@@ -101,6 +101,80 @@ window.Modes = (function () {
 		};
 	}
 
+	/* ------------------------------------------------------------
+	   British mode: shared by greyscale and dorian. Sprinkles a few
+	   words into terminal output at random -- both what's already on
+	   screen when the mode activates, and everything printed for as
+	   long as it stays active, via a MutationObserver on #display
+	   (the same place terminal.print() appends every line, so this
+	   needs no changes to cli.js at all, unlike hacker mode's keydown
+	   hook above, which has no DOM event to observe).
+	   ------------------------------------------------------------ */
+	var BRITISH_WORDS = ['bloody', 'cheerio', 'mate', 'guvnah', 'chap', 'barmy',
+		'blimey', 'bollocks', 'bugger all', 'cheeky', 'cheers', 'chuffed',
+		'codswallop', 'gormless', 'rubbish', 'wonky'];
+
+	// Mutates one text node in place, recording [node, originalValue] in
+	// `changes` so it can be restored exactly later. Skips whitespace/
+	// symbol-only nodes and rolls the dice so this is noticeable without
+	// touching literally every line.
+	function britishify(node, changes) {
+		var text = node.nodeValue;
+		if (!text || !/[A-Za-z]{3}/.test(text)) return;
+		if (Math.random() > 0.35) return;
+
+		var words = text.split(' ');
+		if (words.length < 2) return;
+
+		var pick = BRITISH_WORDS[Math.floor(Math.random() * BRITISH_WORDS.length)];
+		var insertAt = 1 + Math.floor(Math.random() * words.length);
+		var token = pick + (insertAt < words.length ? ',' : '.');
+
+		changes.push([node, text]);
+		words.splice(insertAt, 0, token);
+		node.nodeValue = words.join(' ');
+	}
+
+	function walkAndBritishify(root, changes) {
+		if (root.nodeType === Node.TEXT_NODE) { britishify(root, changes); return; }
+		if (root.nodeType !== Node.ELEMENT_NODE) return;
+		if (/^(SCRIPT|STYLE|IFRAME|TEXTAREA)$/.test(root.tagName)) return;
+		// Never touch the echoed "you typed this" line -- injecting a
+		// word into what's supposed to be a verbatim transcript of the
+		// user's own command reads as broken, not funny.
+		if (root.classList && root.classList.contains('command')) return;
+		Array.prototype.slice.call(root.childNodes).forEach(function (child) {
+			walkAndBritishify(child, changes);
+		});
+	}
+
+	function startBritishMode(modeInstance) {
+		var display = document.getElementById('display');
+		if (!display) return;
+		modeInstance._britishChanges = [];
+		walkAndBritishify(display, modeInstance._britishChanges);
+
+		var changes = modeInstance._britishChanges;
+		var observer = new MutationObserver(function (mutations) {
+			mutations.forEach(function (m) {
+				m.addedNodes.forEach(function (node) { walkAndBritishify(node, changes); });
+			});
+		});
+		observer.observe(display, { childList: true, subtree: true });
+		modeInstance._britishObserver = observer;
+	}
+
+	function stopBritishMode(modeInstance) {
+		if (modeInstance._britishObserver) {
+			modeInstance._britishObserver.disconnect();
+			modeInstance._britishObserver = null;
+		}
+		(modeInstance._britishChanges || []).forEach(function (pair) {
+			pair[0].nodeValue = pair[1];
+		});
+		modeInstance._britishChanges = [];
+	}
+
 	var MODES = [];
 	function def(mode) { MODES.push(mode); return mode; }
 
@@ -115,10 +189,12 @@ window.Modes = (function () {
 
 	// Greyscale is identical to grayscale, but also anglicises the
 	// welcome banner — same gag as the original, which swaps the
-	// slogan's "math" for "maths".
+	// slogan's "math" for "maths" — and now sprinkles British words
+	// into terminal output generally, which is the much more noticeable
+	// half of the joke.
 	def({
 		name: 'greyscale',
-		blurb: 'Identical to grayscale, but spelled properly.',
+		blurb: 'Identical to grayscale, but spelled properly. Gone a bit British, mate.',
 		on: function () {
 			addBody('mode-greyscale');
 			this._changed = [];
@@ -129,27 +205,35 @@ window.Modes = (function () {
 					el.innerHTML = el.innerHTML.replace(/\bmath\b/gi, 'maths');
 				}
 			});
+			// Runs after the swap above so the observer never sees (or
+			// has to touch) its own innerHTML replacement.
+			startBritishMode(this);
 		},
 		off: function () {
 			removeBody('mode-greyscale');
 			(this._changed || []).forEach(function (pair) { pair[0].innerHTML = pair[1]; });
 			this._changed = [];
+			stopBritishMode(this);
 		}
 	});
 
-	// Fades almost imperceptibly over five minutes.
+	// Fades almost imperceptibly over five minutes, and -- new -- goes a
+	// bit British while it's at it. The timed fade is untouched; this is
+	// purely additive.
 	def({
 		name: 'dorian',
-		blurb: 'Looks fine now. Give it five minutes.',
+		blurb: 'Looks fine now. Give it five minutes. Bit of a chap now, isn\'t it.',
 		on: function () {
 			addBody('mode-dorian');
 			var t = requestAnimationFrame(function () { addBody('mode-dorian-run'); });
 			this._raf = t;
+			startBritishMode(this);
 		},
 		off: function () {
 			if (this._raf) cancelAnimationFrame(this._raf);
 			removeBody('mode-dorian-run');
 			removeBody('mode-dorian');
+			stopBritishMode(this);
 		}
 	});
 
@@ -158,11 +242,164 @@ window.Modes = (function () {
 	def(cssMode('ink', 'mode-ink', 'Printed, slightly smudged.'));
 	def(cssMode('boat', 'mode-boat', 'Gentle swells. Do not read for too long.'));
 
+	/* --- Hacker: a hackertyper.net-style parody. Every genuine
+	       keystroke (see onModeKeystroke, wired up from cli.js) reveals
+	       another chunk of a scripted "hacking" transcript into a feed
+	       that replaces #display -- while the real input line stays
+	       fully live underneath, so normal typing (including "mode
+	       off") keeps working the entire time. This deliberately
+	       doesn't touch colour/phosphor at all; that's what the
+	       `phosphor` command is for. --- */
+	var HACKER_SCRIPT = [
+		'[SYSTEM] Initializing quantum encryption bypass module...',
+		'[SYSTEM] Cross-referencing 128-bit handshake against rainbow table...',
+		'root@gibson:~# nmap -sS -O -v target.grid.internal',
+		'Starting Nmap 7.94 ( https://nmap.org )',
+		'PORT      STATE SERVICE',
+		'21/tcp    open  ftp',
+		'22/tcp    open  ssh',
+		'443/tcp   open  https',
+		'31337/tcp open  elite',
+		'',
+		'>> ACCESSING THE GIBSON <<',
+		'>> ACCESSING THE GIBSON <<',
+		'>> ACCESSING THE GIBSON <<',
+		'CONNECTION ESTABLISHED. Uploading the worm...',
+		'WARNING: Garbage File detected. Deleting Garbage File.',
+		'Cookie the dog has approved this intrusion.',
+		'',
+		'$ ./bypass_architect.sh --module=deja_vu --target=matrix_kernel',
+		'[*] Negotiating with The Architect...',
+		'[*] The Architect: "There are only two possible explanations..."',
+		'[*] Overriding monologue with SIGKILL',
+		'[+] Access granted to the Source. Neo would be proud.',
+		'',
+		'$ ./unsheathe.sh swordfish.exe --password=??????? --hostage_timer=60s',
+		'[*] Typing with one hand while a gun is pointed at your head...',
+		'[*] Password strength: extremely compensating',
+		'[+] Swordfish successfully unsheathed. Stanley Jobson logs off.',
+		'',
+		'>>> import visual_basic_gui as vb',
+		'>>> gui = vb.CreateInterface(theme="forensic", buttons=9001)',
+		'>>> gui.track_ip(target="killers_ip", method="typing_really_fast")',
+		'[NCIS] "I\'ll create a GUI interface using Visual Basic..."',
+		'[NCIS] "...see if I can track an IP address."',
+		'>> ZOOMING IN >> ENHANCING >> ZOOMING IN >> ENHANCING <<',
+		'>> TWO PEOPLE, ONE KEYBOARD. THIS IS HOW IT\'S DONE. <<',
+		'',
+		'root@wopr:~# ./wardial.sh --range=555-0100..555-9999',
+		'DIALING... 555-0113  NO CARRIER',
+		'DIALING... 555-0147  NO CARRIER',
+		'DIALING... 555-7281  CARRIER DETECTED',
+		'GREETINGS PROFESSOR FALKEN.',
+		'SHALL WE PLAY A GLOBAL THERMONUCLEAR WAR?',
+		'[WOPR] A strange game. The only winning move is to keep typing.',
+		'',
+		'$ su zerocool',
+		'Password: ********',
+		'Welcome, Zero Cool. Your crimes against Ellingson Mineral Co. are legendary.',
+		'$ su acidburn',
+		'Password: ********',
+		'Welcome, Acid Burn. Kate Libby sends her regards.',
+		'$ whoami',
+		'DADE MURPHY, A.K.A. ZERO COOL, A.K.A. CRASH OVERRIDE',
+		'$ touch RISK.txt && cat RISK.txt',
+		'"Mess with the best, die like the rest."',
+		'',
+		'[DECRYPTING] ################              41%',
+		'[DECRYPTING] ##########################    68%',
+		'[DECRYPTING] ############################## 100%',
+		'DECRYPTION COMPLETE. THE FIRM WILL NEVER KNOW.',
+		'',
+		'$ sudo rm -rf /evidence --no-preserve-conscience',
+		'$ echo "I\'m in." > /dev/hollywood',
+		'I\'M IN.',
+		'I\'M IN.',
+		'I\'M IN.',
+		'',
+		'$ ping -f theplanet.com',
+		'56 bytes from theplanet.com: 2.4 milliseconds, over 500 servers',
+		'',
+		'$ ./trace_route.exe --dramatic-zoom --enhance --enhance-again',
+		'TRACING... TRACING... TRACING...',
+		'GOT HIM. HE\'S IN... THE MAINFRAME.',
+		'',
+		'$ ./upload_virus.sh --stealth --disguise=screensaver',
+		'[*] Disguising payload as a flying toaster screensaver',
+		'[*] Deploying to fifteen systems, one keyboard at a time',
+		'[+] Hack the planet.',
+		'',
+		'$ shutdown -h now --leave-dramatically --sunglasses=on',
+		''
+	].join('\n');
+
 	def({
 		name: 'hacker',
-		blurb: 'Green-on-black "hacker" filter, applied to a green-on-black terminal.',
-		on: function () { addHtml('mode-hacker'); addBody('mode-hacker'); },
-		off: function () { removeHtml('mode-hacker'); removeBody('mode-hacker'); }
+		blurb: 'Hackertyper, but it is this website now. Keep typing.',
+		on: function () {
+			var display = document.getElementById('display');
+			var screen = document.getElementById('screen');
+			if (!display || !screen) return;
+			this._display = display;
+			display.style.display = 'none';
+
+			var feed = document.createElement('pre');
+			feed.id = 'hacker-feed';
+			feed.style.margin = '10px';
+			feed.style.whiteSpace = 'pre-wrap';
+			feed.style.wordBreak = 'break-word';
+			feed.style.fontFamily = 'inherit';
+			feed.style.color = 'inherit';
+			feed.style.background = 'transparent';
+			feed.textContent = '[SYSTEM] Terminal breach in progress. Keep typing to keep hacking.\n\n';
+			display.parentNode.insertBefore(feed, display.nextSibling);
+			this._feed = feed;
+			this._screen = screen;
+			this._pos = 0;
+			this._loops = 0;
+
+			var self = this;
+			window.onModeKeystroke = function () {
+				self._reveal();
+			};
+
+			try {
+				var audio = new Audio('modem.mp3');
+				audio.loop = true;
+				audio.volume = 0.35;
+				audio.play().catch(function () {});
+				this._audio = audio;
+			} catch (e) { /* audio unavailable; the show goes on silently */ }
+		},
+		_reveal: function () {
+			if (!this._feed) return;
+			// A real keystroke should feel like it summoned a wall of
+			// code, not one character -- that exaggeration is the whole
+			// joke, same as the sites this parodies.
+			var chunk = 8 + Math.floor(Math.random() * 20);
+			var end = this._pos + chunk;
+			if (end >= HACKER_SCRIPT.length) {
+				this._feed.textContent += HACKER_SCRIPT.slice(this._pos);
+				this._loops++;
+				this._feed.textContent += '\n\n[SYSTEM] Recompiling exploit chain for another pass (attempt ' +
+					(this._loops + 1) + ')...\n\n';
+				this._pos = 0;
+			} else {
+				this._feed.textContent += HACKER_SCRIPT.slice(this._pos, end);
+				this._pos = end;
+			}
+			this._screen.scrollTop = this._screen.scrollHeight;
+		},
+		off: function () {
+			window.onModeKeystroke = null;
+			if (this._audio) {
+				try { this._audio.pause(); this._audio.currentTime = 0; } catch (e) {}
+				this._audio = null;
+			}
+			if (this._feed) { this._feed.remove(); this._feed = null; }
+			if (this._display) { this._display.style.display = ''; this._display = null; }
+			this._screen = null;
+		}
 	});
 
 	/* --- 3D: clone every comic into a red/cyan anaglyph pair --- */

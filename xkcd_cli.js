@@ -108,7 +108,7 @@ let ProcessManager = {
             terminal.print("Skynet is critical system process. Access Denied.");
             let halSound = new Audio('hal.mp3');
             halSound.play();
-            $('#screen').css('background', 'url(hal.jpg) center no-repeat');
+            DOM.qs('#screen').style.background = 'url(hal.jpg) center no-repeat';
             xkcdDisplay(terminal, 1046);
             return true;
         }
@@ -438,7 +438,7 @@ function getParentDirAndName(path) {
 }
 
 function gameover() {
-	$("#screen").css("background", "url(gameover.png) center no-repeat");
+	DOM.qs("#screen").style.background = "url(gameover.png) center no-repeat";
 	let gameoverSound = new Audio('game-over.mp3');
 	gameoverSound.play();
 	Adventure.status.alive = false;
@@ -559,6 +559,9 @@ function getFilterInput(filenameArg) {
     return null;
 }
 
+Date.prototype.getDayName = function() {
+    return ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][this.getDay()];
+};
 Date.prototype.getMonthName = function() {
     return ['January', 'February', 'March', 'April', 'May', 'June', 'July',
             'August', 'September', 'October', 'November', 'December'][this.getMonth()]; 
@@ -627,6 +630,11 @@ let uptime = ' up '+uptimed+' days, 04:32, '+
     randomRange(0,10)+' users, load averages: 0.'+
     randomRange(10,99)+', 0.'+randomRange(10,89)+', 0.'+randomRange(10,69);
 
+// A real timestamp, captured once when the script loads, so `uptime`
+// can report how long *this actual browser session* has been open
+// alongside its fake "up N days" joke line above.
+let SCRIPT_LOAD_TIME = Date.now();
+
 let User = "ehumperdinck";
 let knifename = randomChoice([
 	'David Bowie Knife',
@@ -686,10 +694,45 @@ function saveLastComic() {
 // pagehide covers normal navigation/tab-close without disabling bfcache the
 // way `unload` does; visibilitychange catches mobile backgrounding, which
 // often skips pagehide/unload entirely.
-$(window).on('pagehide', saveLastComic);
+window.addEventListener('pagehide', saveLastComic);
 document.addEventListener('visibilitychange', function () {
 	if (document.visibilityState === 'hidden') saveLastComic();
 });
+
+/* Vanilla JSONP, replacing $.ajax({dataType:'jsonp'}).
+
+   This endpoint is genuinely JSONP (c.xkcd.com/api-0/jsonp/comic/), not
+   a CORS-enabled JSON API, so fetch() is not a drop-in substitute here —
+   it would be blocked by the same-origin policy. JSONP works by letting
+   the server call a global function we name in the query string, so the
+   callback is registered on window, then cleaned up either way. */
+function jsonpRequest(url, success, error) {
+	var cbName = 'xkcdJsonp_' + Date.now() + '_' + Math.floor(Math.random() * 1e6);
+	var script = document.createElement('script');
+	var settled = false;
+
+	function cleanup() {
+		try { delete window[cbName]; } catch (e) { window[cbName] = undefined; }
+		if (script.parentNode) script.parentNode.removeChild(script);
+	}
+
+	window[cbName] = function (data) {
+		settled = true;
+		cleanup();
+		if (success) success(data);
+	};
+
+	script.onerror = function () {
+		if (settled) return;
+		settled = true;
+		cleanup();
+		if (error) error(false);
+	};
+
+	script.src = url + (url.indexOf('?') === -1 ? '?' : '&') + 'callback=' + cbName;
+	document.head.appendChild(script);
+	return script;
+}
 
 let xkcd = {
 	latest: null,
@@ -711,15 +754,10 @@ let xkcd = {
 			this.last = this.cache[num];
 			success(this.cache[num]);
 		} else { 
-			return $.ajax({
-			url: this.base + path,
-			dataType: "jsonp",
-			success: (data) => {
+			return jsonpRequest(this.base + path, (data) => {
 				this.last = this.cache[num] = data;
 				success(data)
-			},
-			error: error
-			});
+			}, error);
 		}
 	}
 };
@@ -739,7 +777,12 @@ let xkcdDisplay = TerminalShell.commands.display = function (terminal, path) {
 		
 		if ( num > xkcd.latest.num) { 
 			terminal.print("Time travel mode not enabled. Maybe try enabling it. Or ask Youtube commenters.");
-			xkcdDisplay(terminal, 3188);
+			// The joke comic is only safe to show if it exists yet --
+			// otherwise it re-enters this same branch and recurses until
+			// the stack blows, taking the tab with it.
+			if (3188 <= xkcd.latest.num) {
+				xkcdDisplay(terminal, 3188);
+			}
 			return;
 		}
 		if (num == 404) {
@@ -754,27 +797,28 @@ let xkcdDisplay = TerminalShell.commands.display = function (terminal, path) {
 	terminal.setWorking(true);
 	xkcd.get(num, function (data) { 
 		if (!filename || (filename == pathFilename(data.img))) { 
-			$("<img>")
-				.hide()
-				//.load(function () {
-				.on('load', function () {	
-					terminal.print($("<h3>").text(data.num + ": " + data.title));
-					$(this).fadeIn();
-					
-					let comic = $(this);
-					if (data.link) {
-						comic = $("<a>").attr("href", data.link).append($(this));
-					}
-					terminal.print(comic);
-					
-					terminal.setWorking(false);
-				})
-				.attr({
-					src: data.img,
-					alt: data.title,
-					title: data.alt
-				})
-				.addClass("comic")
+			var img = document.createElement("img");
+			img.style.display = "none";
+			img.addEventListener('load', function () {
+				terminal.print(DOM.elWith('h3', 'text', data.num + ": " + data.title));
+				DOM.fadeIn(this);
+
+				let comic = this;
+				if (data.link) {
+					comic = document.createElement("a");
+					comic.setAttribute("href", data.link);
+					comic.append(this);
+				}
+				terminal.print(comic);
+
+				terminal.setWorking(false);
+			});
+			// src assigned last, so the load handler is attached before the
+			// request can fire (a cached image can complete immediately).
+			img.setAttribute("alt", data.title);
+			img.setAttribute("title", data.alt);
+			img.classList.add("comic");
+			img.setAttribute("src", data.img);
 		} else {
 			fail();
 		}
@@ -946,7 +990,7 @@ TerminalShell.commands['su'] = function(terminal, user) {
 	} else if (user == 'hitler') {
 		terminal.print('You Nazi shithead. No one should want to be Hitler, not even for pretend.')
 		xkcdDisplay(terminal, 1063);
-		$('#prompt, #cursor').hide();
+		DOM.qsa('#prompt, #cursor').forEach(DOM.hide);
 		terminal.promptActive = false;
 	} else if (user == 'james' || user == 'zetlen' || user == 'jzetlen' || user == 'jameszetlen' || user == 'khmer' || user == 'khmer_at_work') {
 		terminal.print('We will be sending you half of Randall\'s royalties.');
@@ -1490,7 +1534,7 @@ BLACKHAT_FS = {
     'parenting.txt': {
         type: 'text',
         read: function (terminal, nick) {
-			terminal.print($('<iframe width="740" height="320" src="http://meninhats.com/comics/20040225.gif"></iframe>'));
+			terminal.print(DOM.el('<iframe width="740" height="320" src="http://meninhats.com/comics/20040225.gif"></iframe>'));
         }
     },
     'penguins.txt': {
@@ -2268,7 +2312,7 @@ RASTLEY_FS = {
     'sexy.txt': {
         type: 'text',
         read: function (terminal, nick) {
-			terminal.print($('<iframe src="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSNC2RQyQ-_87gSCR6rjjOFgmEaQD5plygypw&s" height="253" width="218" scrolling="no" frameborder="0"></iframe>'));
+			terminal.print(DOM.el('<iframe src="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSNC2RQyQ-_87gSCR6rjjOFgmEaQD5plygypw&s" height="253" width="218" scrolling="no" frameborder="0"></iframe>'));
         }
     },	
 };
@@ -2534,7 +2578,7 @@ WHITEHAT_FS = {
         type: 'text',
 		content: "Why does everyone call me a straw man? Is it because of my straw boater hat?\n",
         read: function (terminal, nick) {
-			terminal.print($('<h4>').html("Why does everyone call me a straw man? Is it because of my straw boater hat?"));
+			terminal.print(DOM.elWith('h4', 'html', "Why does everyone call me a straw man? Is it because of my straw boater hat?"));
         }
     },
 };
@@ -2812,12 +2856,12 @@ Filesystem = {
         type: 'text',
 		content: "* Initial jokes are by Randall Munroe, Davean Scies, Chromakode, and various contributors from IRC.\n",
         read: function (terminal, nick) {
-            terminal.print($('<h4>').html('* Initial jokes are by Randall Munroe, Davean Scies, Chromakode, and various contributors from IRC.'));
-			terminal.print($('<h4>').html(' '));
-			terminal.print($('<h4>').html('* Many thanks to [Rod McFarland](http://thrind.xamai.ca/) for his original [CLI2](http://code.google.com/p/wordpress-cli/). The JavaScript CLI implementation in cli.js is a heavily modified version of the CLI2 client-side logic. CLI2 is Copyright © [Rod McFarland](http://thrind.xamai.ca/), 2006, 2007, 2008.'));
-			terminal.print($('<h4>').html(' '));
-			terminal.print($('<h4>').html('* T. J. Brumfield / Enderandrew was clearly way to bored and massively rewrote the whole thing, also rewrote the hidden Adventure game and added hundreds more references and jokes.'));
-			terminal.print($('<h4>').html(' '));
+            terminal.print(DOM.elWith('h4', 'html', '* Initial jokes are by Randall Munroe, Davean Scies, Chromakode, and various contributors from IRC.'));
+			terminal.print(DOM.elWith('h4', 'html', ' '));
+			terminal.print(DOM.elWith('h4', 'html', '* Many thanks to [Rod McFarland](http://thrind.xamai.ca/) for his original [CLI2](http://code.google.com/p/wordpress-cli/). The JavaScript CLI implementation in cli.js is a heavily modified version of the CLI2 client-side logic. CLI2 is Copyright © [Rod McFarland](http://thrind.xamai.ca/), 2006, 2007, 2008.'));
+			terminal.print(DOM.elWith('h4', 'html', ' '));
+			terminal.print(DOM.elWith('h4', 'html', '* T. J. Brumfield / Enderandrew was clearly way to bored and massively rewrote the whole thing, also rewrote the hidden Adventure game and added hundreds more references and jokes.'));
+			terminal.print(DOM.elWith('h4', 'html', ' '));
         }
     },
     'help.txt': {
@@ -2860,8 +2904,8 @@ Filesystem = {
 					"along with this program; if not, write to the Free Software\n" +
 					"Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.\n",
         read: function (terminal, nick) {
-            terminal.print($('<p>').html('Client-side logic for Wordpress CLI theme :: <a href="https://thrind.xamai.ca/" target="_blank">R. McFarland, 2006, 2007, 2008</a>'));
-            terminal.print($('<p>').html('jQuery rewrite and overhaul :: <a href="https://www.chromakode.com/" target="_blank">Chromakode, 2010</a>'));
+            terminal.print(DOM.elWith('p', 'html', 'Client-side logic for Wordpress CLI theme :: <a href="https://thrind.xamai.ca/" target="_blank">R. McFarland, 2006, 2007, 2008</a>'));
+            terminal.print(DOM.elWith('p', 'html', 'jQuery rewrite and overhaul :: <a href="https://www.chromakode.com/" target="_blank">Chromakode, 2010</a>'));
         }
     },
     'secret.txt': {
@@ -2896,7 +2940,7 @@ Filesystem = {
 					" \n"+
 					"To navigate the xkcd comics, enter 'next', 'prev', 'first', 'last', 'display', or 'random'.\n\n" +
 					" \n"+
-					"You can start by experimenting with cowsay, weather, whereami, cal, find, fortune, games, import, make, man, clock, sl, aafire, figlet, asciiquarium, mode, phosphor, and colour\n" +
+					"You can start by experimenting with cowsay, weather, whereami, cal, find, fortune, games, import, make, man, clock, sl, aafire, figlet, asciiquarium, mode, color, trek, oregon-trail, and look\n" +
 					" \n"+
 					"Use 'ls', 'cat', and 'cd' to navigate the filesystem. Or type 'help' for help.\n"
     },
@@ -2936,7 +2980,7 @@ TerminalShell.pwd = Filesystem;
 TerminalShell.commands['cameljockey'] = TerminalShell.commands['chink'] = TerminalShell.commands['coon'] = TerminalShell.commands['dyke'] = TerminalShell.commands['fag'] = TerminalShell.commands['faggot'] = TerminalShell.commands['gay'] = TerminalShell.commands['hitler'] = TerminalShell.commands['jew'] = TerminalShell.commands['homo'] = TerminalShell.commands['kike'] = TerminalShell.commands['nazi'] = TerminalShell.commands['negro'] = TerminalShell.commands['nigga'] = TerminalShell.commands['nigger'] = TerminalShell.commands['queer'] = TerminalShell.commands['rape'] = TerminalShell.commands['retard'] = TerminalShell.commands['tranny'] = function (terminal, nick) {
 	terminal.print('Giving the internet an open prompt, people will test all kind of words to see what kind of response you might get. I\'m not surprised. But slurs are not acceptable. Grow up and learn some empathy.');
 	xkcdDisplay(terminal, 1357);
-    $('#prompt, #cursor').hide();
+    DOM.qsa('#prompt, #cursor').forEach(DOM.hide);
     terminal.promptActive = false;
 };
 
@@ -2957,8 +3001,8 @@ TerminalShell.commands['34'] = TerminalShell.commands['rule34'] = TerminalShell.
 TerminalShell.commands['aafire'] = function(terminal) {
     // 1. Lock the Terminal & UI Setup
     terminal.promptActive = false;
-    $('#inputline').hide();
-    $('#display').addClass('hidden'); // Hide existing text
+    DOM.hide(DOM.qs('#inputline'));
+    DOM.qs('#display').classList.add('hidden'); // Hide existing text
 
     // 2. Constants & Configuration
     var width = 120; // Resolution width (chars)
@@ -2973,8 +3017,7 @@ TerminalShell.commands['aafire'] = function(terminal) {
 
     // 3. Create the Overlay DOM
     // We use a fixed positioned <pre> to act as our screen
-    var $fireScreen = $('<pre>')
-        .css({
+    var $fireScreen = DOM.style(document.createElement('pre'), {
             'position': 'fixed',
             'top': 0,
             'left': 0,
@@ -2991,8 +3034,8 @@ TerminalShell.commands['aafire'] = function(terminal) {
             'overflow': 'hidden',
             'z-index': 10001,      // Above everything
             'white-space': 'pre'   // Maintain alignment
-        })
-        .appendTo('body');
+    });
+    document.body.append($fireScreen);
 
     // 4. The Fire Algorithm (Doom Fire / aafire style)
     function calculateFirePropagation() {
@@ -3043,10 +3086,10 @@ TerminalShell.commands['aafire'] = function(terminal) {
         }
         
         // Update DOM
-        $fireScreen.text(output);
+        $fireScreen.textContent = output;
         
         // Loop using requestAnimationFrame for smoothness
-        if ($fireScreen.is(':visible')) {
+        if (DOM.isVisible($fireScreen)) {
             requestAnimationFrame(render);
         }
     }
@@ -3057,17 +3100,17 @@ TerminalShell.commands['aafire'] = function(terminal) {
     // 7. Exit Handler (Press any key to stop)
     // We use a small timeout to prevent the 'Enter' key that started the command from killing it instantly
     setTimeout(function() {
-        $(document).one('keydown', function(e) {
+        document.addEventListener('keydown', function(e) {
             e.preventDefault();
             
             // Cleanup
             $fireScreen.remove();
-            $('#display').removeClass('hidden'); // Show history
-            $('#inputline').show(); // Show input
+            DOM.qs('#display').classList.remove('hidden'); // Show history
+            DOM.show(DOM.qs('#inputline')); // Show input
             terminal.promptActive = true;
             terminal.jumpToBottom();
             Terminal.updateInputDisplay();
-        });
+        }, { once: true });   // was .one('keydown') — must not persist
     }, 500);
 };
 
@@ -3131,7 +3174,7 @@ TerminalShell.commands['address'] = TerminalShell.commands['addresses'] = functi
 	terminal.print('I mean your physical address');
 	terminal.print(' ');
 	terminal.print('28:05:FF:58:31:05');
-	$('#screen').css('background', 'url(address.jpg) center no-repeat');
+	DOM.qs('#screen').style.background = 'url(address.jpg) center no-repeat';
 	xkcdDisplay(terminal, 2075);
 };
 
@@ -3165,7 +3208,7 @@ TerminalShell.commands['amazon'] = TerminalShell.commands['Amazon'] = function (
 };
 
 TerminalShell.commands['amfv'] = function (terminal, nick) {
-	terminal.print($('<iframe src="https://enderandrew.com/if/amfv.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+	terminal.print(DOM.el('<iframe src="https://enderandrew.com/if/amfv.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
 };
 
 TerminalShell.commands['amiga'] = function (terminal, nick) {
@@ -3217,7 +3260,7 @@ TerminalShell.commands['ansible-navigator'] = function (terminal, nick) {
 TerminalShell.commands['aol'] = function (terminal, nick) {
     let aolSound = new Audio('aol.mp3');
     aolSound.play();
-    $('#screen').css('background', 'url(what_year_is_it.jpg) center no-repeat');
+    DOM.qs('#screen').style.background = 'url(what_year_is_it.jpg) center no-repeat';
 	xkcdDisplay(terminal, 256);
 };
 
@@ -3267,8 +3310,8 @@ TerminalShell.commands['apt-get'] = TerminalShell.commands['yum'] = TerminalShel
 			xkcdDisplay(terminal, 1983);
         } else if (cmd_args.includes('dist-upgrade') || cmd_args.includes('upgrade-to')) {
             if (navigator.userAgent.search('Win') != -1) terminal.print('I applaud your efforts to try and upgrade to Linux from within Windows. I personally recommend downloading OpenSUSE to create an easy Linux/Windows dual-boot environment. You\'ll thank me for it.');
-            if (navigator.userAgent.search('Mac') != -1 || navigator.userAgent.search('iPad') != -1 || navigator.userAgent.search('iPhone') != -1) terminal.print($('<iframe src="https://theoatmeal.com/comics/apple" height="800" width="1000" scrolling="yes" frameborder="0"></iframe>'));
-            if (navigator.userAgent.search('X11') != -1) terminal.print($('<iframe src="./21021.strip.gif" height="225" width="660" scrolling="yes" frameborder="0"></iframe>'));
+            if (navigator.userAgent.search('Mac') != -1 || navigator.userAgent.search('iPad') != -1 || navigator.userAgent.search('iPhone') != -1) terminal.print(DOM.el('<iframe src="https://theoatmeal.com/comics/apple" height="800" width="1000" scrolling="yes" frameborder="0"></iframe>'));
+            if (navigator.userAgent.search('X11') != -1) terminal.print(DOM.el('<iframe src="./21021.strip.gif" height="225" width="660" scrolling="yes" frameborder="0"></iframe>'));
             if (navigator.userAgent.search('Linux') != -1) terminal.print('Linux is <3.');
             if (navigator.userAgent.search('Android') != -1) terminal.print('Sorry, your Android upgrade is blocked by your carrier because they\'re mean jerky jerkfaces.');
             if (navigator.userAgent.search('Blackberry') != -1) terminal.print('You\'re using a Blackberry. If you upgrade from a dinosaur, do you get a bird?');
@@ -3295,7 +3338,14 @@ TerminalShell.commands['apt-get'] = TerminalShell.commands['yum'] = TerminalShel
 				let isOldFirefox = firefoxMatch ? parseInt(firefoxMatch[1], 10) < 3 : false;
 				
 				if (isIE || isOldFirefox) {
-                terminal.print($('<p>').append($('<a>').attr('href', 'https://abetterbrowser.org/').text('To complete installation, click here.')));
+                terminal.print((function () {
+                    var p = document.createElement('p');
+                    var a = document.createElement('a');
+                    a.setAttribute('href', 'https://abetterbrowser.org/');
+                    a.textContent = 'To complete installation, click here.';
+                    p.append(a);
+                    return p;
+                }()));
             } else {
                 terminal.print('This looks pretty good to me.');
 				xkcdDisplay(terminal, 2261);
@@ -3450,11 +3500,11 @@ TerminalShell.commands['ascii'] = TerminalShell.commands['ASCII'] = TerminalShel
 TerminalShell.commands['asciiquarium'] = function(terminal) {
     // 1. Setup UI (Lock Terminal)
     terminal.promptActive = false;
-    $('#inputline').hide();
+    DOM.hide(DOM.qs('#inputline'));
     
     // 2. Create Aquarium Container
     // We use a deep blue background to simulate the ocean depth
-    var $aquarium = $('<div>').css({
+    var $aquarium = DOM.style(DOM.el('<div>'), {
         position: 'fixed', 
         top: 0, 
         left: 0, 
@@ -3465,13 +3515,16 @@ TerminalShell.commands['asciiquarium'] = function(terminal) {
         overflow: 'hidden', 
         cursor: 'none',
         'font-family': 'monospace'
-    }).appendTo('body');
+    });
+    document.body.append($aquarium);
 
     // Add "Water Surface" at the top
-    var $surface = $('<div>').css({
+    var $surface = DOM.style(DOM.el('<div>'), {
         position: 'absolute', top: 0, left: 0, width: '100%', height: '20px',
         color: '#4488ff', 'white-space': 'nowrap', 'overflow': 'hidden'
-    }).text("~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~").appendTo($aquarium);
+    });
+    $surface.textContent = "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~";
+    $aquarium.append($surface);
 
     // 3. Asset Definitions (ASCII Sprites)
     // Note: All sprites are drawn facing LEFT (<--) by default.
@@ -3522,7 +3575,7 @@ TerminalShell.commands['asciiquarium'] = function(terminal) {
         var swimRight = Math.random() > 0.5;
         var speed = (Math.random() * 2) + 0.5; // Random speed
         
-        var $el = $('<pre>').css({
+        var $el = DOM.style(DOM.el('<pre>'), {
             position: 'absolute', 
             color: getRandomColor(), 
             fontWeight: 'bold',
@@ -3531,19 +3584,19 @@ TerminalShell.commands['asciiquarium'] = function(terminal) {
             pointerEvents: 'none'
         });
         
-        $el.text(sprite.join('\n'));
+        $el.textContent = sprite.join('\n');
         
         // FLIP LOGIC:
         // Sprites face Left. If swimming Right, we mirror the element.
         if (swimRight) {
-            $el.css('transform', 'scaleX(-1)'); 
+            $el.style.transform = 'scaleX(-1)'; 
         }
 
         $aquarium.append($el);
         
         // Spawn Coordinates
-        var y = Math.random() * ($(window).height() - 150) + 50; 
-        var startX = swimRight ? -150 : $(window).width() + 50;
+        var y = Math.random() * (window.innerHeight - 150) + 50; 
+        var startX = swimRight ? -150 : window.innerWidth + 50;
         
         entities.push({
             el: $el,
@@ -3555,21 +3608,22 @@ TerminalShell.commands['asciiquarium'] = function(terminal) {
     }
 
     function createBubble() {
-        var $el = $('<pre>').css({
+        var $el = DOM.style(DOM.el('<pre>'), {
             position: 'absolute', 
             color: 'rgba(100, 200, 255, 0.5)', // Transparent blue/white
             margin: 0, 
             pointerEvents: 'none'
-        }).text('.'); // Simple dot bubble
+        });
+        $el.textContent = '.'; // Simple dot bubble
 
-        if (Math.random() > 0.5) $el.text('o'); // Occasional big bubble
+        if (Math.random() > 0.5) $el.textContent = 'o'; // Occasional big bubble
 
         $aquarium.append($el);
 
         entities.push({
             el: $el,
-            x: Math.random() * $(window).width(),
-            y: $(window).height() + 10,
+            x: Math.random() * window.innerWidth,
+            y: window.innerHeight + 10,
             speed: (Math.random() * 1.5) + 0.5,
             type: 'bubble',
             wobbleOffset: Math.random() * 100
@@ -3596,10 +3650,10 @@ TerminalShell.commands['asciiquarium'] = function(terminal) {
             
             if (e.type === 'fish') {
                 e.x += e.speed;
-                e.el.css({ top: e.y, left: e.x });
+                DOM.style(e.el, { top: e.y, left: e.x });
                 
                 // Despawn if off screen
-                if ((e.speed > 0 && e.x > $(window).width()) || (e.speed < 0 && e.x < -200)) {
+                if ((e.speed > 0 && e.x > window.innerWidth) || (e.speed < 0 && e.x < -200)) {
                     e.el.remove();
                     entities.splice(i, 1);
                 }
@@ -3608,7 +3662,7 @@ TerminalShell.commands['asciiquarium'] = function(terminal) {
                 e.y -= e.speed;
                 // Add Sine Wave Wobble for realism
                 var wobble = Math.sin((e.y + e.wobbleOffset) / 20) * 3;
-                e.el.css({ top: e.y, left: e.x + wobble });
+                DOM.style(e.el, { top: e.y, left: e.x + wobble });
 
                 // Despawn at surface
                 if (e.y < -10) {
@@ -3629,17 +3683,17 @@ TerminalShell.commands['asciiquarium'] = function(terminal) {
     // 8. Exit Handler
     // Slight timeout to prevent the 'Enter' key from cancelling immediately
     setTimeout(function() {
-        $(document).one('keydown', function(e) {
+        document.addEventListener('keydown', function(e) {
             e.preventDefault();
             running = false;
             $aquarium.remove();
             
             // Restore Terminal
             terminal.promptActive = true;
-            $('#inputline').show();
-            $('#inputline').focus();
+            DOM.show(DOM.qs('#inputline'));
+            DOM.qs('#inputline').focus();
             Terminal.updateInputDisplay();
-        });
+        }, { once: true });   // was .one('keydown') — must not persist
     }, 500);
 };
 
@@ -3647,12 +3701,12 @@ TerminalShell.commands['aspell'] = function (terminal, nick) {
     terminal.print('Wingardium Leviosa. Or you can try "xyzzy".');
     xkcdDisplay(terminal, 1383);
 	terminal.print('And if you find words hard, you can try writing with just the ten hundred most used words.');
-	terminal.print($('<iframe src="https://splasho.com/upgoer5/#" height="480" width="1000" scrolling="yes" frameborder="0"></iframe>'));
+	terminal.print(DOM.el('<iframe src="https://splasho.com/upgoer5/#" height="480" width="1000" scrolling="yes" frameborder="0"></iframe>'));
 
 };
 
 TerminalShell.commands['asteroids'] = function (terminal, nick) {
-    terminal.print($('<iframe width="1200" height="900" src="https://enderandrew.com/asteroids"></iframe>'));
+    terminal.print(DOM.el('<iframe width="1200" height="900" src="https://enderandrew.com/asteroids"></iframe>'));
 };
 
 TerminalShell.commands['atari'] = function (terminal, nick) {
@@ -3679,9 +3733,37 @@ TerminalShell.commands['ball'] = TerminalShell.commands['balls'] = function (ter
     xkcdDisplay(terminal, 413);
 };
 
-TerminalShell.commands['basename'] = TerminalShell.commands['base32'] = TerminalShell.commands['basename'] = function (terminal, nick) {
+// Shared by basename/dirname: strip trailing slashes so 'a/b/' and 'a/b'
+// behave the same, matching real coreutils behavior.
+function stripTrailingSlashes(p) {
+    let s = String(p).replace(/\/+$/, '');
+    return s === '' ? '/' : s;
+}
+
+TerminalShell.commands['base32'] = function (terminal, nick) {
     window.open('https://www.youtube.com/watch?v=qItugh-fFgg', '_newtab');
 	xkcdDisplay(terminal, 540);
+};
+
+TerminalShell.commands['basename'] = function (terminal, path, suffix) {
+    // No arguments: original joke stands.
+    if (!path) {
+        window.open('https://www.youtube.com/watch?v=qItugh-fFgg', '_newtab');
+        xkcdDisplay(terminal, 540);
+        return;
+    }
+
+    let p = stripTrailingSlashes(path);
+    let idx = p.lastIndexOf('/');
+    let base = idx === -1 ? p : p.slice(idx + 1);
+
+    // Real basename also accepts a suffix to strip, e.g.
+    // `basename archive.tar.gz .gz` -> archive.tar
+    if (suffix && base.endsWith(suffix) && base !== suffix) {
+        base = base.slice(0, base.length - suffix.length);
+    }
+
+    terminal.print(base);
 };
 
 TerminalShell.commands['bash'] = function (terminal, nick) {
@@ -3698,7 +3780,7 @@ TerminalShell.commands['bg'] = TerminalShell.commands['suspend'] = function (ter
     terminal.print('You want to suspend me and move me to the background? You\'re not getting rid of me that easily.');
     let halSound = new Audio('hal.mp3');
     halSound.play();
-    $('#screen').css('background', 'url(hal.jpg) center no-repeat');
+    DOM.qs('#screen').style.background = 'url(hal.jpg) center no-repeat';
 };
 
 TerminalShell.commands['bind'] = TerminalShell.commands['bind9'] = function (terminal, nick) {
@@ -3732,7 +3814,7 @@ TerminalShell.commands['boner'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['borderzone'] = function (terminal, nick) {
-	terminal.print($('<iframe src="https://enderandrew.com/if/borderzone.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+	terminal.print(DOM.el('<iframe src="https://enderandrew.com/if/borderzone.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
 };
 
 TerminalShell.commands['bottom'] = TerminalShell.commands['iotop'] = function (terminal, nick) {
@@ -3771,7 +3853,7 @@ TerminalShell.commands['btop'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['bureaucracy'] = function (terminal, nick) {
-	terminal.print($('<iframe src="https://enderandrew.com/if/bureaucracy.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+	terminal.print(DOM.el('<iframe src="https://enderandrew.com/if/bureaucracy.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
 };
 
 TerminalShell.commands['bzip2'] = TerminalShell.commands['gzip'] = TerminalShell.commands['xz'] = TerminalShell.commands['zip'] = function (terminal, nick) {
@@ -4015,7 +4097,7 @@ TerminalShell.commands['chkconfig'] = function (terminal) {
             if (proc.name === 'skynet') {
                 let halSound = new Audio('hal.mp3');
                 halSound.play();
-                $('#screen').css('background', 'url(hal.jpg) center no-repeat');
+                DOM.qs('#screen').style.background = 'url(hal.jpg) center no-repeat';
                 xkcdDisplay(terminal, 1046);
                 return; 
             }
@@ -4043,7 +4125,7 @@ TerminalShell.commands['chroot'] = function (terminal, nick) {
 	terminal.print('You want to swap me out for another root directory?');
 	let halSound = new Audio('hal.mp3');
 	halSound.play();
-	$('#screen').css('background', 'url(hal.jpg) center no-repeat');
+	DOM.qs('#screen').style.background = 'url(hal.jpg) center no-repeat';
 };
 
 TerminalShell.commands['cksum'] = TerminalShell.commands['sha256sum'] = function (terminal, nick) {
@@ -4069,8 +4151,8 @@ TerminalShell.commands['clit'] = TerminalShell.commands['clitoris'] = function (
 
 TerminalShell.commands['clock'] = function (terminal, nick) {
 	terminal.print('This command has been clock-blocked. Try watch.');
-	terminal.print($('<iframe src="https://moretti.github.io/xkcd-clock/" height="383" width="282" scrolling="no" frameborder="0"></iframe>'));
-	terminal.print($('<h4>').html('If you are looking for a 28-hour clock then click <a href="https://github.com/mpl/28h" target="_blank">HERE</a>.<br/>'));
+	terminal.print(DOM.el('<iframe src="https://moretti.github.io/xkcd-clock/" height="383" width="282" scrolling="no" frameborder="0"></iframe>'));
+	terminal.print(DOM.elWith('h4', 'html', 'If you are looking for a 28-hour clock then click <a href="https://github.com/mpl/28h" target="_blank">HERE</a>.<br/>'));
 	xkcdDisplay(terminal, 320);
 };
 
@@ -4308,17 +4390,28 @@ TerminalShell.commands['csplit'] = TerminalShell.commands['cut'] = TerminalShell
 };
 
 TerminalShell.commands['cutthroats'] = function (terminal, nick) {
-	terminal.print($('<iframe src="https://enderandrew.com/if/cutthroats.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+	terminal.print(DOM.el('<iframe src="https://enderandrew.com/if/cutthroats.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
 };
 
 TerminalShell.commands['date'] = function (terminal, nick) {
 	terminal.print('I just think of you as a friend.');
     xkcdDisplay(terminal, 2698);
+
+    // Real output alongside the joke, in the same shape `date` prints:
+    // "Weekday Mon DD HH:MM:SS YYYY"
+    let d = new Date();
+    let day = d.getDayName().slice(0, 3);
+    let mon = d.getMonthName().slice(0, 3);
+    let dd = String(d.getDate()).padStart(2, ' ');
+    let hh = String(d.getHours()).padStart(2, '0');
+    let mm = String(d.getMinutes()).padStart(2, '0');
+    let ss = String(d.getSeconds()).padStart(2, '0');
+    terminal.print(day + ' ' + mon + ' ' + dd + ' ' + hh + ':' + mm + ':' + ss + ' ' + d.getFullYear());
 };
 
 TerminalShell.commands['deadline'] = function (terminal, nick) {
-    //terminal.print($('<iframe name="deadline" width=640 height=480 allowtransparency=true frameborder=1 scrolling=no src="https://pot.home.xs4all.nl/infocom/deadline.html"></iframe>'));
-	terminal.print($('<iframe src="https://enderandrew.com/if/deadline.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+    //terminal.print(DOM.el('<iframe name="deadline" width=640 height=480 allowtransparency=true frameborder=1 scrolling=no src="https://pot.home.xs4all.nl/infocom/deadline.html"></iframe>'));
+	terminal.print(DOM.el('<iframe src="https://enderandrew.com/if/deadline.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
 };
 
 TerminalShell.commands['dd'] = TerminalShell.commands['ddrescue'] = function (terminal, nick) {
@@ -4618,12 +4711,28 @@ TerminalShell.commands['dir'] = TerminalShell.commands['ls'] = TerminalShell.com
 
 TerminalShell.commands['dircolors'] = function (terminal, nick) {
     terminal.print('Taste the rainbow.');
-	$('#screen').css('background', 'url(puking-rainbows.jpg) center no-repeat');
+	DOM.qs('#screen').style.background = 'url(puking-rainbows.jpg) center no-repeat';
 };
 
-TerminalShell.commands['dirname'] = TerminalShell.commands['pwd'] = function (terminal, path) {
+TerminalShell.commands['pwd'] = function (terminal, path) {
     terminal.print('You are in a maze of twisty passages, all alike. Though you could try looking around.');
 	terminal.print('If you mean where are you in the filesystem, it is: ' + getPwd());
+};
+
+TerminalShell.commands['dirname'] = function (terminal, path) {
+    // No arguments: same joke basename uses on no args.
+    if (!path) {
+        window.open('https://www.youtube.com/watch?v=qItugh-fFgg', '_newtab');
+        xkcdDisplay(terminal, 540);
+        return;
+    }
+
+    let p = stripTrailingSlashes(path);
+    let idx = p.lastIndexOf('/');
+
+    if (idx === -1) { terminal.print('.'); return; }
+    if (idx === 0) { terminal.print('/'); return; }
+    terminal.print(p.slice(0, idx));
 };
 
 TerminalShell.commands['dirs'] = function (terminal, nick) {
@@ -4661,21 +4770,83 @@ TerminalShell.commands['dstat'] = function (terminal, nick) {
 	xkcdDisplay(terminal, 2755);
 };
 
-TerminalShell.commands['du'] = function (terminal, nick) {
-	xkcdDisplay(terminal, 1360);
-    terminal.print('4206900     ./backups');
-	terminal.print('7923000     ./documents');
-	terminal.print('59230000    ./dinosaur-contigencies');
-	terminal.print('8675309     ./jenny');
-	terminal.print('250000      ./high-school-zip-disk');
-    terminal.print('980956820   ./no-porn-hidden-here');
-    terminal.print('16          ./.aptitude');
-	terminal.print('12          ./.config');
-    terminal.print('24          ./.gnupg');
-	terminal.print('1100        ./.iptables');
-	terminal.print('16          ./.local');
-	terminal.print('8           ./.ssh');
-    terminal.print('1002013205  .');
+TerminalShell.commands['du'] = function (terminal, path) {
+	// No arguments: original joke stands, untouched.
+	if (!path) {
+		xkcdDisplay(terminal, 1360);
+		terminal.print('4206900     ./backups');
+		terminal.print('7923000     ./documents');
+		terminal.print('59230000    ./dinosaur-contigencies');
+		terminal.print('8675309     ./jenny');
+		terminal.print('250000      ./high-school-zip-disk');
+		terminal.print('980956820   ./no-porn-hidden-here');
+		terminal.print('16          ./.aptitude');
+		terminal.print('12          ./.config');
+		terminal.print('24          ./.gnupg');
+		terminal.print('1100        ./.iptables');
+		terminal.print('16          ./.local');
+		terminal.print('8           ./.ssh');
+		terminal.print('1002013205  .');
+		return;
+	}
+
+	let absPath = resolvePathString(getPwd() || '/', path);
+	let item = getFsObject(absPath);
+
+	if (!item) {
+		terminal.print("du: cannot access '" + path + "': No such file or directory");
+		return;
+	}
+
+	function entrySize(name, entry) {
+		if (typeof entry.content === 'string') return entry.content.length;
+		if (typeof entry.contents === 'string') return entry.contents.length;
+		if (entry.type === 'link') return (entry.url || '').length;
+		return getFileMeta(name, entry).size;
+	}
+
+	let isRoot = (item === Filesystem);
+
+	if (!isRoot && item.type !== 'dir') {
+		// Single file: real du just reports that file's own size.
+		terminal.print(entrySize(path, item) + '\t' + path);
+		return;
+	}
+
+	// Recurse the subtree, post-order (children before the directory
+	// that contains them), same order real du prints in.
+	let lines = [];
+	function walk(fsObj, label) {
+		let total = 0;
+		Object.keys(fsObj).forEach(function (k) {
+			let entry = fsObj[k];
+			if (!entry) return;
+			let childLabel = label + '/' + k;
+			if (entry.type === 'dir' && entry.fs) {
+				total += walk(entry.fs, childLabel);
+			} else {
+				total += entrySize(k, entry);
+			}
+		});
+		total += 4096; // directory overhead, matching getFileMeta's own dir-size convention
+		lines.push(total + '\t' + label);
+		return total;
+	}
+
+	let baseLabel = absPath === '/' ? '' : absPath.replace(/\/$/, '');
+	walk(isRoot ? item : item.fs, baseLabel);
+
+	// The grand total (the last line walk() pushes) is the whole reason
+	// to run du on a directory, so it's never swallowed by the cap the
+	// way ps/top/netstat cap their listings -- only the per-subdirectory
+	// detail lines are capped.
+	let totalLine = lines.pop();
+	let capped = ProcessManager.limit(lines);
+	capped.shown.forEach(function (l) { terminal.print(l); });
+	if (capped.hidden > 0) {
+		terminal.print('... ' + capped.hidden + ' more subdirector(y/ies) not shown.');
+	}
+	terminal.print(totalLine);
 };
 
 TerminalShell.commands['duke2'] = function (terminal, nick) {
@@ -4706,7 +4877,10 @@ TerminalShell.commands['echo'] = function (terminal, name) {
     output = output.replace('$USER', User || 'guest');
     output = output.replace('$HOME', '/home/' + (User || 'guest'));
     
-    terminal.print(output);
+    // echo's output is user-supplied, and terminal.print() hands plain
+    // strings to jQuery's .append(), which parses them as HTML. Wrapping
+    // in a .text()-set span prints the literal characters instead.
+    terminal.print(DOM.elWith('span', 'text', output));
 };
 
 TerminalShell.commands['eliza'] = function (terminal, nick) {
@@ -4733,8 +4907,8 @@ TerminalShell.commands['enable'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['enchanter'] = function (terminal, nick) {
-    //terminal.print($('<iframe name="enchanter" width=640 height=480 allowtransparency=true frameborder=1 scrolling=no src="https://pot.home.xs4all.nl/infocom/enchanter.html"></iframe>'));
-	terminal.print($('<iframe src="https://enderandrew.com/if/enchanter.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+    //terminal.print(DOM.el('<iframe name="enchanter" width=640 height=480 allowtransparency=true frameborder=1 scrolling=no src="https://pot.home.xs4all.nl/infocom/enchanter.html"></iframe>'));
+	terminal.print(DOM.el('<iframe src="https://enderandrew.com/if/enchanter.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
 };
 
 TerminalShell.commands['engage'] = TerminalShell.commands['hyperdrive'] = TerminalShell.commands['space'] = TerminalShell.commands['warp'] = function (terminal, nick) {
@@ -4873,9 +5047,57 @@ TerminalShell.commands['export'] = function (terminal, nick) {
 	xkcdDisplay(terminal, 949);
 };
 
-TerminalShell.commands['expr'] = function (terminal, nick) {
-    terminal.print('Madonna would encourage you to express yourself regularly. Regular expressions.');
-	xkcdDisplay(terminal, 208);
+TerminalShell.commands['expr'] = function (terminal) {
+    var argv = Array.prototype.slice.call(arguments).slice(1)
+        .filter(function (a) { return a !== undefined && a !== null && a !== ''; });
+
+    // No arguments: original joke stands.
+    if (!argv.length) {
+        terminal.print('Madonna would encourage you to express yourself regularly. Regular expressions.');
+        xkcdDisplay(terminal, 208);
+        return;
+    }
+
+    // Real expr's arithmetic form is exactly this: three space-separated
+    // tokens, `A OP B`. Anything else is a syntax error on a real system
+    // too (expr also does string ops like `length`/`substr`, which are
+    // out of scope here).
+    if (argv.length !== 3) {
+        terminal.print('expr: syntax error');
+        return;
+    }
+
+    var a = parseFloat(argv[0]);
+    var op = argv[1];
+    var b = parseFloat(argv[2]);
+
+    if (isNaN(a) || isNaN(b)) {
+        terminal.print("expr: non-numeric argument");
+        return;
+    }
+
+    var result;
+    switch (op) {
+        case '+': result = a + b; break;
+        case '-': result = a - b; break;
+        case '*': result = a * b; break;
+        case '/':
+            if (b === 0) { terminal.print('expr: division by zero'); return; }
+            result = Math.trunc(a / b); break; // real expr does integer division
+        case '%':
+            if (b === 0) { terminal.print('expr: division by zero'); return; }
+            result = a % b; break;
+        case '=': case '==': result = (a === b) ? 1 : 0; break;
+        case '<': result = (a < b) ? 1 : 0; break;
+        case '>': result = (a > b) ? 1 : 0; break;
+        case '<=': result = (a <= b) ? 1 : 0; break;
+        case '>=': result = (a >= b) ? 1 : 0; break;
+        default:
+            terminal.print("expr: syntax error: unrecognized operator '" + op + "'");
+            return;
+    }
+
+    terminal.print(String(result));
 };
 
 TerminalShell.commands['facebook'] = function (terminal, nick) {
@@ -4899,7 +5121,7 @@ TerminalShell.commands['fdisk'] = TerminalShell.commands['cfdisk'] = TerminalShe
         terminal.print('I don\'t take kindly to threats. /home/Engelbert.Humperdinck/donkey-porn/ was just deleted.');
         let halSound = new Audio('hal.mp3');
         halSound.play();
-        $('#screen').css('background', 'url(hal.jpg) center no-repeat');
+        DOM.qs('#screen').style.background = 'url(hal.jpg) center no-repeat';
     } else {
         terminal.print('Must be root.');
     }
@@ -4991,7 +5213,7 @@ TerminalShell.commands['figlet'] = function(terminal, args) {
     // We use a <pre> tag to ensure the monospace font lines up perfectly
     outputLines.forEach(function(line) {
         // Only print if the line isn't empty whitespace (optional optimization)
-        terminal.print($('<pre>').css({'margin':0, 'line-height':'1.2'}).text(line));
+        terminal.print(DOM.style(DOM.elWith('pre', 'text', line), {'margin':0, 'line-height':'1.2'}));
     });
 };
 
@@ -4999,7 +5221,7 @@ TerminalShell.commands['find'] = TerminalShell.commands['locate'] = TerminalShel
     let cmd_args = Array.prototype.slice.call(arguments);
     cmd_args.shift(); // terminal
     if (cmd_args == 'kitten' || cmd_args == 'kittens') {
-        terminal.print($('<iframe width="830" height="900" src="https://enderandrew.com/rfk/"></iframe>'));
+        terminal.print(DOM.el('<iframe width="830" height="900" src="https://enderandrew.com/rfk/"></iframe>'));
     } else if (cmd_args.join(' ') == 'carmen sandiego') {
         terminal.print('Hiding behind a bookshelf in a Dutch apartment.');
 		xkcdDisplay(terminal, 1023);
@@ -5110,9 +5332,36 @@ TerminalShell.commands['find'] = TerminalShell.commands['locate'] = TerminalShel
     }
 };
 
-TerminalShell.commands['file'] = function (terminal, nick) {
-    terminal.print('What do you want me to do with file? Downloading and executing now...');
-	xkcdDisplay(terminal, 1247);
+TerminalShell.commands['file'] = function (terminal, path) {
+    // No arguments: original joke stands.
+    if (!path) {
+        terminal.print('What do you want me to do with file? Downloading and executing now...');
+        xkcdDisplay(terminal, 1247);
+        return;
+    }
+
+    let absPath = resolvePathString(getPwd() || '/', path);
+    let item = getFsObject(absPath);
+
+    if (!item) {
+        terminal.print(path + ": cannot open '" + path + "' (No such file or directory)");
+        return;
+    }
+
+    let isRoot = (item === Filesystem);
+
+    if (isRoot || item.type === 'dir') {
+        terminal.print(path + ': directory');
+    } else if (item.type === 'link') {
+        terminal.print(path + ': symbolic link to ' + (item.url || '?'));
+    } else if (item.type === 'exec') {
+        // Almost every BIN_FS entry already carries a bracketed ELF
+        // description -- reuse it rather than inventing a second one.
+        let desc = typeof item.contents === 'string' ? item.contents.replace(/^\[|\]$/g, '') : 'ELF 64-bit LSB executable, x86-64';
+        terminal.print(path + ': ' + desc);
+    } else {
+        terminal.print(path + ': ASCII text');
+    }
 };
 
 TerminalShell.commands['finger'] = function (terminal, name) {
@@ -5182,7 +5431,7 @@ TerminalShell.commands['font'] = TerminalShell.commands['fonts'] = function (ter
 	terminal.print('Did you know that XKCD even has its own font?');
 	window.open('https://github.com/dummy-index/xkcd-font/tree/brushup', '_newtab');
 	// document.getElementById("body").style.fontFamily = "XKCD";
-	$("#screen").css("font-family", "xkcd")
+	DOM.qs("#screen").style.fontFamily = "xkcd"
 };
 
 TerminalShell.commands['for'] = function (terminal, nick) {
@@ -5195,7 +5444,7 @@ TerminalShell.commands['format'] = function (terminal, nick) {
         terminal.print('There will be none of that. Next think you know, you\'ll try to fdisk.');
         let halSound = new Audio('hal.mp3');
         halSound.play();
-        $('#screen').css('background', 'url(hal.jpg) center no-repeat');
+        DOM.qs('#screen').style.background = 'url(hal.jpg) center no-repeat';
     } else {
         terminal.print('Must be root.');
     }
@@ -5217,6 +5466,33 @@ TerminalShell.commands['foxsay'] = function (terminal, nick) {
 TerminalShell.commands['free'] = function (terminal, nick) {
     terminal.print('Bill Stickers has been freed. This Linux software is both free as in beer and free as in speech. User is free of thought. If you want to check free memory, you have none because Chrome is eating all of it browsing meaningless sites like this one. You should give up expecting to have free resources.');
 	xkcdDisplay(terminal, 1495);
+
+    // Real snapshot alongside the joke. Same 16000 MiB total convention
+    // `top` already uses, so the two commands don't disagree about how
+    // much memory this fictional machine has.
+    //
+    // Process mem% values are designed for top/ps display and aren't
+    // meant to literally sum to 100 (all running processes together
+    // total roughly 300-400%) -- summing them directly and clamping
+    // would pin "used" at its ceiling on every single call regardless
+    // of actual state. This saturating curve scales gracefully instead,
+    // and as a side effect it means `free` now responds to kill/killall:
+    // memory visibly frees up after a process is stopped.
+    let memTotal = 16000;
+    let swapTotal = 2048;
+    let running = ProcessManager.services.filter(function (s) { return s.state === 'running'; });
+    let sumMem = running.reduce(function (sum, p) { return sum + p.mem; }, 0);
+    let usedFraction = sumMem / (sumMem + 250);
+    let buffCache = Math.round(memTotal * 0.18);
+    let used = Math.round(memTotal * usedFraction);
+    let free = Math.max(0, memTotal - used - buffCache);
+    let swapUsed = 0;
+    let avail = free + buffCache;
+
+    function col(n, w) { return String(n).padStart(w, ' '); }
+    terminal.print('              total        used        free      shared  buff/cache   available');
+    terminal.print('Mem:    ' + col(memTotal, 10) + col(used, 12) + col(free, 12) + col(0, 12) + col(buffCache, 12) + col(avail, 12));
+    terminal.print('Swap:   ' + col(swapTotal, 10) + col(swapUsed, 12) + col(swapTotal - swapUsed, 12));
 };
 
 TerminalShell.commands['fsck'] = function (terminal, nick) {
@@ -5296,9 +5572,11 @@ TerminalShell.commands['global-thermonuclear-war'] = TerminalShell.commands['glo
 };
 
 TerminalShell.commands['goto'] = function (terminal, subcmd) {
-    $('#screen').one('cli-ready', function (e) {
+    // .one() previously: fire a single time, so `goto` run repeatedly
+    // doesn't stack a listener per invocation.
+    DOM.qs('#screen').addEventListener('cli-ready', function (e) {
         terminal.print('Did you mean "display"?');
-    });
+    }, { once: true });
     xkcdDisplay(terminal, 292);
 };
 
@@ -5393,9 +5671,9 @@ TerminalShell.commands['google'] = function (terminal, nick) {
 		xkcdDisplay(terminal, 481);		
 		window.open('https://blog.xkcd.com/2008/10/08/youtube-audio-preview/', '_newtab');
     } else {
-        //terminal.print($('<iframe src="https://lmgtfy.com/?q=' + cmd_name + '" height="600" width="800" scrolling="no" frameborder="0" aling="center"></iframe>'));
-		//terminal.print($('<iframe src="./iframe.php?=url=https://lmgtfy.com/?q=' + cmd_name + '" height="600" width="800" scrolling="no" frameborder="0" aling="center"></iframe>'));
-		terminal.print($('<iframe src="https://pierrepapierciseaux.net/.skynet/?lang=en&q=' + cmd_name + '" height="600" width="800" scrolling="no" frameborder="0" aling="center"></iframe>'));
+        //terminal.print(DOM.el('<iframe src="https://lmgtfy.com/?q=' + cmd_name + '" height="600" width="800" scrolling="no" frameborder="0" aling="center"></iframe>'));
+		//terminal.print(DOM.el('<iframe src="./iframe.php?=url=https://lmgtfy.com/?q=' + cmd_name + '" height="600" width="800" scrolling="no" frameborder="0" aling="center"></iframe>'));
+		terminal.print(DOM.el('<iframe src="https://pierrepapierciseaux.net/.skynet/?lang=en&q=' + cmd_name + '" height="600" width="800" scrolling="no" frameborder="0" aling="center"></iframe>'));
     }
 };
 
@@ -5479,8 +5757,8 @@ TerminalShell.commands['groups'] = function (terminal, name) {
 };
 
 TerminalShell.commands['h2g2'] = function (terminal, nick) {
-    //terminal.print($('<iframe name="h2g2" width=640 height=480 allowtransparency=true frameborder=1 scrolling=no src="https://pot.home.xs4all.nl/infocom/hgg.html"></iframe>'));
-	terminal.print($('<iframe src="https://enderandrew.com/if/lurking.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+    //terminal.print(DOM.el('<iframe name="h2g2" width=640 height=480 allowtransparency=true frameborder=1 scrolling=no src="https://pot.home.xs4all.nl/infocom/hgg.html"></iframe>'));
+	terminal.print(DOM.el('<iframe src="https://enderandrew.com/if/lurking.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
 };
 
 TerminalShell.commands['hack'] = function (terminal, nick) {
@@ -5544,7 +5822,10 @@ var HELP_COMMAND_LIST = (function () {
 // Any key advances the pager; q/Escape stops it early. Modifier keys
 // (shift, ctrl, alt, capslock, meta) are ignored so they don't eat a page.
 function isPagerModifierKey(which) {
-    var special = jQuery.hotkeys && jQuery.hotkeys.specialKeys[which];
+    // Was jQuery.hotkeys.specialKeys — that plugin is gone; Hotkeys is
+    // the vanilla replacement in cli.js. Left unfixed this silently
+    // returned false, letting modifier keys eat a page of output.
+    var special = (typeof Hotkeys !== 'undefined') && Hotkeys.specialKeys[which];
     return special === 'shift' || special === 'ctrl' || special === 'alt' ||
            special === 'capslock' || special === 'meta';
 }
@@ -5590,7 +5871,7 @@ function pageThroughCommands(terminal, items) {
         page++;
 
         if (page < totalPages) {
-            var $more = jQuery('<p class="command">-- More (page ' + page + ' of ' + totalPages + ') -- press any key, or q to quit --</p>');
+            var $more = DOM.el('<p class="command">-- More (page ' + page + ' of ' + totalPages + ') -- press any key, or q to quit --</p>');
             terminal.print($more);
             waitForKey($more);
         } else {
@@ -5598,10 +5879,22 @@ function pageThroughCommands(terminal, items) {
         }
     }
 
+    // jQuery namespaced events ('keydown.helpPager') let several places
+    // detach the same handler by name. Vanilla has no namespaces, so the
+    // handler reference is kept here and removed explicitly.
+    var pagerKeyHandler = null;
+    function offPagerKey() {
+        if (pagerKeyHandler) {
+            document.removeEventListener('keydown', pagerKeyHandler);
+            pagerKeyHandler = null;
+        }
+    }
+
     function waitForKey($prompt) {
-        jQuery(document).on('keydown.helpPager', function (e) {
+        offPagerKey();
+        pagerKeyHandler = function (e) {
             if (isPagerModifierKey(e.which)) return;
-            jQuery(document).off('keydown.helpPager');
+            offPagerKey();
             e.preventDefault();
             $prompt.remove();
             if (e.which === 81 /* q */ || e.which === 27 /* esc */) {
@@ -5610,11 +5903,12 @@ function pageThroughCommands(terminal, items) {
             } else {
                 renderPage();
             }
-        });
+        };
+        document.addEventListener('keydown', pagerKeyHandler);
     }
 
     function finish() {
-        jQuery(document).off('keydown.helpPager');
+        offPagerKey();
         terminal.setPromptActive(true);
         if (TerminalShell.activePager === cancel) TerminalShell.activePager = null;
     }
@@ -5623,8 +5917,11 @@ function pageThroughCommands(terminal, items) {
     // command link mid-listing) can shut the pager down cleanly instead of
     // leaving it printing more pages underneath whatever ran.
     function cancel() {
-        jQuery(document).off('keydown.helpPager');
-        jQuery('#screen p.command:contains("-- More")').remove();
+        offPagerKey();
+        // :contains() is a jQuery extension, not real CSS -- filter manually.
+        DOM.qsa('#screen p.command').filter(function (el) {
+            return el.textContent.indexOf('-- More') !== -1;
+        }).forEach(function (el) { el.remove(); });
         terminal.setPromptActive(true);
         TerminalShell.activePager = null;
     }
@@ -5654,7 +5951,7 @@ function pageThroughLines(terminal, lines) {
         page++;
 
         if (page < totalPages) {
-            let $more = jQuery('<p class="command">-- More (page ' + page + ' of ' + totalPages + ') -- press any key, or q to quit --</p>');
+            let $more = DOM.el('<p class="command">-- More (page ' + page + ' of ' + totalPages + ') -- press any key, or q to quit --</p>');
             terminal.print($more);
             waitForKey($more);
         } else {
@@ -5662,10 +5959,21 @@ function pageThroughLines(terminal, lines) {
         }
     }
 
+    // Same namespaced-event pattern as the help pager above; vanilla
+    // keeps the handler reference so it can be detached by name-equivalent.
+    var pagerKeyHandler = null;
+    function offPagerKey() {
+        if (pagerKeyHandler) {
+            document.removeEventListener('keydown', pagerKeyHandler);
+            pagerKeyHandler = null;
+        }
+    }
+
     function waitForKey($prompt) {
-        jQuery(document).on('keydown.linePager', function (e) {
+        offPagerKey();
+        pagerKeyHandler = function (e) {
             if (isPagerModifierKey(e.which)) return;
-            jQuery(document).off('keydown.linePager');
+            offPagerKey();
             e.preventDefault();
             $prompt.remove();
             if (e.which === 81 /* q */ || e.which === 27 /* esc */) {
@@ -5674,18 +5982,21 @@ function pageThroughLines(terminal, lines) {
             } else {
                 renderPage();
             }
-        });
+        };
+        document.addEventListener('keydown', pagerKeyHandler);
     }
 
     function finish() {
-        jQuery(document).off('keydown.linePager');
+        offPagerKey();
         terminal.setPromptActive(true);
         if (TerminalShell.activePager === cancel) TerminalShell.activePager = null;
     }
 
     function cancel() {
-        jQuery(document).off('keydown.linePager');
-        jQuery('#screen p.command:contains("-- More")').remove();
+        offPagerKey();
+        DOM.qsa('#screen p.command').filter(function (el) {
+            return el.textContent.indexOf('-- More') !== -1;
+        }).forEach(function (el) { el.remove(); });
         terminal.setPromptActive(true);
         TerminalShell.activePager = null;
     }
@@ -5718,7 +6029,7 @@ TerminalShell.commands['hi'] = TerminalShell.commands['howdy'] = TerminalShell.c
 };
 
 TerminalShell.commands['hijinx'] = function (terminal, nick) {
-	terminal.print($('<iframe src="https://enderandrew.com/if/hollywoodhijinx.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+	terminal.print(DOM.el('<iframe src="https://enderandrew.com/if/hollywoodhijinx.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
 };
 
 TerminalShell.commands['history'] = function (terminal, args) {
@@ -5864,7 +6175,7 @@ TerminalShell.commands['ignore'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['infidel'] = function (terminal, nick) {
-	terminal.print($('<iframe src="https://enderandrew.com/if/infidel.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+	terminal.print(DOM.el('<iframe src="https://enderandrew.com/if/infidel.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
 };
 
 TerminalShell.commands['initctl'] = function (terminal) {
@@ -5893,7 +6204,7 @@ TerminalShell.commands['initctl'] = function (terminal) {
              if (proc.name === 'skynet') {
                 let halSound = new Audio('hal.mp3');
                 halSound.play();
-                $('#screen').css('background', 'url(hal.jpg) center no-repeat');
+                DOM.qs('#screen').style.background = 'url(hal.jpg) center no-repeat';
                 xkcdDisplay(terminal, 1046);
                 return; 
             }
@@ -6092,8 +6403,8 @@ TerminalShell.commands['lbreakouthd'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['leather'] = function (terminal, nick) {
-    //terminal.print($('<iframe name="leather" width=640 height=480 allowtransparency=true frameborder=1 scrolling=no src="https://pot.home.xs4all.nl/infocom/leather.html"></iframe>'));
-	terminal.print($('<iframe src="https://enderandrew.com/if/leather.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+    //terminal.print(DOM.el('<iframe name="leather" width=640 height=480 allowtransparency=true frameborder=1 scrolling=no src="https://pot.home.xs4all.nl/infocom/leather.html"></iframe>'));
+	terminal.print(DOM.el('<iframe src="https://enderandrew.com/if/leather.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
 };
 
 TerminalShell.commands['less'] = function (terminal, arg) {
@@ -6152,7 +6463,7 @@ TerminalShell.commands['local'] = function (terminal, nick) {
 
 TerminalShell.commands['logout'] = TerminalShell.commands['exit'] = TerminalShell.commands['quit'] = function (terminal, nick) {
     terminal.print('Bye.');
-    $('#prompt, #cursor').hide();
+    DOM.qsa('#prompt, #cursor').forEach(DOM.hide);
     terminal.promptActive = false;
 };
 
@@ -6186,12 +6497,12 @@ TerminalShell.commands['lspci'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['lurking'] = function (terminal, nick) {
-    //terminal.print($('<iframe name="lurking" width=640 height=480 allowtransparency=true frameborder=1 scrolling=no src="https://pot.home.xs4all.nl/infocom/lurking.html"></iframe>'));
-	terminal.print($('<iframe src="https://enderandrew.com/if/lurking.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+    //terminal.print(DOM.el('<iframe name="lurking" width=640 height=480 allowtransparency=true frameborder=1 scrolling=no src="https://pot.home.xs4all.nl/infocom/lurking.html"></iframe>'));
+	terminal.print(DOM.el('<iframe src="https://enderandrew.com/if/lurking.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
 };
 
 TerminalShell.commands['mail'] = TerminalShell.commands['sendmail'] = function (terminal, nick) {
-	terminal.print($('<iframe width="800" height="600" src="https://mail.enderandrew.com/"></iframe>'));
+	terminal.print(DOM.el('<iframe width="800" height="600" src="https://mail.enderandrew.com/"></iframe>'));
 };
 
 TerminalShell.commands['make'] = function (terminal, nick) {
@@ -6322,7 +6633,7 @@ TerminalShell.commands['mario'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['matrix'] = TerminalShell.commands['cmatrix'] = function (terminal, nick) {
-    terminal.print($('<iframe src="./matrix/" onload="this.width=screen.width;this.height=screen.height;"></iframe>'));
+    terminal.print(DOM.el('<iframe src="./matrix/" onload="this.width=screen.width;this.height=screen.height;"></iframe>'));
 };
 
 TerminalShell.commands['megamario'] = function (terminal, nick) {
@@ -6551,7 +6862,7 @@ TerminalShell.commands['mv'] = function (terminal) {
 TerminalShell.commands['msn'] = TerminalShell.commands['bing'] = function (terminal, nick) {
     let halSound = new Audio('hal.mp3');
     halSound.play();
-    $('#screen').css('background', 'url(hal.jpg) center no-repeat');
+    DOM.qs('#screen').style.background = 'url(hal.jpg) center no-repeat';
 };
 
 TerminalShell.commands['myspace'] = function (terminal, nick) {
@@ -6564,7 +6875,7 @@ TerminalShell.commands['nano'] = TerminalShell.commands['emacs'] = TerminalShell
     var args = Array.prototype.slice.call(arguments).slice(1);
     let filename = args[0];
     
-    if ($('#nano-overlay').length === 0) {
+    if (!DOM.qs('#nano-overlay')) {
         terminal.print("Error: Editor HTML overlay not found. Check index.html.");
         return;
     }
@@ -6603,35 +6914,38 @@ TerminalShell.commands['nano'] = TerminalShell.commands['emacs'] = TerminalShell
 
     // 4. UI SWITCH: Enter "Editor Mode"
     // FIX 1: Use .hide() to match the .show() in the exit logic
-    $('#display').hide();
-    $('#bottomline').hide();
+    DOM.hide(DOM.qs('#display'));
+    DOM.hide(DOM.qs('#bottomline'));
       
-    let $overlay = $('#nano-overlay');
-    let $textarea = $('#nano-content');
-    let $header = $('#nano-header');
-    let $footer = $('#nano-footer');
+    let overlayEl = DOM.qs('#nano-overlay');
+    let textareaEl = DOM.qs('#nano-content');
+    let headerEl = DOM.qs('#nano-header');
+    let footerEl = DOM.qs('#nano-footer');
     
     let originalFooter = "&nbsp;&nbsp;&nbsp; ^S Save &nbsp;&nbsp; ^X Exit &nbsp;&nbsp; ^P Print &nbsp;&nbsp; ^C Check Spelling &nbsp;&nbsp; ^B Butterfly &nbsp;&nbsp; ^D Dvorak &nbsp;&nbsp; ^U Use the Source &nbsp;&nbsp; ^H Heat Spacebar &nbsp;&nbsp; ^R Reticulate Splines";
 
-    $header.text("File: " + targetName);
-    $footer.html(originalFooter); 
-    $textarea.val(initialContent);
-    $overlay.css('display', 'flex');
-    $textarea.focus();
+    headerEl.textContent = "File: " + targetName;
+    footerEl.innerHTML = originalFooter;
+    textareaEl.value = initialContent;
+    overlayEl.style.display = 'flex';
+    textareaEl.focus();
 
     // --- HELPER: Display Status Message ---
     let messageTimeout;
     function nanoMessage(text, duration) {
         clearTimeout(messageTimeout);
-        // FIX 2: Use .html() because your strings contain "&nbsp;"
-        $footer.html(text);
+        // innerHTML (not textContent) because these strings contain &nbsp;
+        footerEl.innerHTML = text;
         messageTimeout = setTimeout(function() {
-            $footer.html(originalFooter);
+            footerEl.innerHTML = originalFooter;
         }, duration || 3000);
     }
 
     // 5. Bind Editor Key Events
-    $textarea.off('keydown').on('keydown', function(e) {
+    if (textareaEl._nanoKeyHandler) {
+        textareaEl.removeEventListener('keydown', textareaEl._nanoKeyHandler);
+    }
+    textareaEl._nanoKeyHandler = function(e) {
         let key = e.key.toLowerCase();
 
         // --- SAVE (Ctrl+S) ---
@@ -6639,28 +6953,28 @@ TerminalShell.commands['nano'] = TerminalShell.commands['emacs'] = TerminalShell
             e.preventDefault(); 
             
             if (existingFile) {
-                existingFile.content = $textarea.val();
+                existingFile.content = textareaEl.value;
                 existingFile.type = 'text'; 
             } else {
                 targetDir[targetName] = {
                     type: 'text',
-                    content: $textarea.val()
+                    content: textareaEl.value
                 };
             }
             
-            let oldHeader = $header.text();
-            $header.text(" [ Wrote " + targetName + " ]");
-            setTimeout(function() { $header.text(oldHeader); }, 1000);
+            let oldHeader = headerEl.textContent;
+            headerEl.textContent = " [ Wrote " + targetName + " ]";
+            setTimeout(function() { headerEl.textContent = oldHeader; }, 1000);
         }
 
         // --- EXIT (Ctrl+X) ---
         if (e.ctrlKey && key === 'x') {
             e.preventDefault();
-            $overlay.hide();
+            DOM.hide(overlayEl);
             // FIX 1 (Result): .show() now works because we used .hide() earlier
-            $('#display').show();
-            $('#bottomline').show();
-            $('#inputline').focus(); 
+            DOM.show(DOM.qs('#display'));
+            DOM.show(DOM.qs('#bottomline'));
+            DOM.qs('#inputline').focus(); 
             Terminal.updateInputDisplay(); 
         }
 
@@ -6700,7 +7014,8 @@ TerminalShell.commands['nano'] = TerminalShell.commands['emacs'] = TerminalShell
             e.preventDefault();
             nanoMessage("&nbsp;&nbsp; Somewhere, Will Wright is smiling.", 3000);
         }
-    });
+    };
+    textareaEl.addEventListener('keydown', textareaEl._nanoKeyHandler);
 };
 
 TerminalShell.commands['nc'] = function (terminal, nick) {
@@ -6805,7 +7120,7 @@ TerminalShell.commands['nohup'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['nord'] = function (terminal, nick) {
-	terminal.print($('<iframe src="https://enderandrew.com/if/nordandbert.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+	terminal.print(DOM.el('<iframe src="https://enderandrew.com/if/nordandbert.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
 };
 
 TerminalShell.commands['notify-send'] = function (terminal, nick) {
@@ -6835,7 +7150,7 @@ TerminalShell.commands['opengolf'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['pacman'] = TerminalShell.commands['pac-man'] = function (terminal, nick) {
-    terminal.print($('<iframe width="1200" height="1000" src="https://enderandrew.com/pacman"></iframe>'));
+    terminal.print(DOM.el('<iframe width="1200" height="1000" src="https://enderandrew.com/pacman"></iframe>'));
 };
 
 TerminalShell.commands['passwd'] = TerminalShell.commands['chpasswd'] = function (terminal, nick) {
@@ -6877,12 +7192,12 @@ TerminalShell.commands['pipe-dream'] = TerminalShell.commands['pipedream'] = fun
 };
 
 TerminalShell.commands['planetfall'] = function (terminal, nick) {
-    //terminal.print($('<iframe name="planetfall" width=640 height=480 allowtransparency=true frameborder=1 scrolling=no src="https://pot.home.xs4all.nl/infocom/planetfall.html"></iframe>'));
-	terminal.print($('<iframe src="https://enderandrew.com/if/planetfall.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+    //terminal.print(DOM.el('<iframe name="planetfall" width=640 height=480 allowtransparency=true frameborder=1 scrolling=no src="https://pot.home.xs4all.nl/infocom/planetfall.html"></iframe>'));
+	terminal.print(DOM.el('<iframe src="https://enderandrew.com/if/planetfall.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
 };
 
 TerminalShell.commands['plunder'] = function (terminal, nick) {
-	terminal.print($('<iframe src="https://enderandrew.com/if/plunderedhearts.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+	terminal.print(DOM.el('<iframe src="https://enderandrew.com/if/plunderedhearts.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
 };
 
 TerminalShell.commands['pointer'] = TerminalShell.commands['pointers'] = function (terminal, nick) {
@@ -6941,39 +7256,102 @@ TerminalShell.commands['printenv'] = function (terminal, nick) {
 };
 
 
-TerminalShell.commands['printf'] = function (terminal, nick) {
-    terminal.print('Formating text, though something might be lost in translation: ');
-	terminal.print(' ');
-	terminal.print('                       .,,uod8B8bou,,.');
-	terminal.print('              ..,uod8BBBBBBBBBBBBBBBBRPFT?l!i:.');
-	terminal.print('         ,=m8BBBBBBBBBBBBBBBRPFT?!||||||||||||||');
-	terminal.print('         !...:!TVBBBRPFT||||||||||!!^^""\'   ||||');
-	terminal.print('         !.......:!?|||||!!^^""\'            ||||');
-	terminal.print('         !.........||||                     ||||');
-	terminal.print('         !.........||||  ##                 ||||');
-	terminal.print('         !.........||||                     ||||');
-	terminal.print('         !.........||||                     ||||');
-	terminal.print('         !.........||||                     ||||');
-	terminal.print('         !.........||||                     ||||');
-	terminal.print('         `.........||||                    ,||||');
-	terminal.print('          .;.......||||               _.-!!|||||');
-	terminal.print('   .,uodWBBBBb.....||||       _.-!!|||||||||!:\'');
-	terminal.print('!YBBBBBBBBBBBBBBb..!|||:..-!!|||||||!iof68BBBBBb.... ');
-	terminal.print('!..YBBBBBBBBBBBBBBb!!||||||||!iof68BBBBBBRPFT?!::   `.');
-	terminal.print('!....YBBBBBBBBBBBBBBbaaitf68BBBBBBRPFT?!:::::::::     `.');
-	terminal.print('!......YBBBBBBBBBBBBBBBBBBBRPFT?!::::::;:!^"`;:::       `.  ');
-	terminal.print('!........YBBBBBBBBBBRPFT?!::::::::::^\'\'...::::::;         iBBbo.');
-	terminal.print('`..........YBRPFT?!::::::::::::::::::::::::;iof68bo.      WBBBBbo.');
-	terminal.print('  `..........:::::::::::::::::::::::;iof688888888888b.     `YBBBP^\'');
-	terminal.print('    `........::::::::::::::::;iof688888888888888888888b.     `');
-	terminal.print('      `......:::::::::;iof688888888888888888888888888888b.');
-	terminal.print('        `....:::;iof688888888888888888888888888888888899fT!  ');
-	terminal.print('          `..::!8888888888888888888888888888888899fT|!^"\'   ');
-	terminal.print('            `\' !!988888888888888888888888899fT|!^"\' ');
-	terminal.print('                `!!8888888888888888899fT|!^"\'');	
-	terminal.print('                  `!988888888899fT|!^"\'');	
-	terminal.print('                    `!9899fT|!^"\'');	
-	terminal.print('                      `!^"\'');	
+// Applies one pass of a printf format string against an args array,
+// returning both the rendered text and how many args it consumed --
+// the caller uses that count to decide whether to recycle the format
+// string, which is what real printf does when given more args than
+// the format has conversions for.
+function applyPrintfFormat(fmt, args) {
+    let out = '';
+    let argIndex = 0;
+    let i = 0;
+    while (i < fmt.length) {
+        let c = fmt[i];
+        if (c === '\\' && i + 1 < fmt.length) {
+            let esc = fmt[i + 1];
+            if (esc === 'n') { out += '\n'; }
+            else if (esc === 't') { out += '\t'; }
+            else if (esc === '\\') { out += '\\'; }
+            else { out += esc; }
+            i += 2;
+            continue;
+        }
+        if (c === '%' && i + 1 < fmt.length) {
+            let spec = fmt[i + 1];
+            if (spec === '%') { out += '%'; i += 2; continue; }
+            if (spec === 's') {
+                out += (args[argIndex] !== undefined ? args[argIndex] : '');
+                argIndex++; i += 2; continue;
+            }
+            if (spec === 'd' || spec === 'i') {
+                let n = parseInt(args[argIndex], 10);
+                out += isNaN(n) ? 0 : n;
+                argIndex++; i += 2; continue;
+            }
+            out += c; i += 1; continue;
+        }
+        out += c; i += 1;
+    }
+    return { text: out, consumed: argIndex };
+}
+
+
+TerminalShell.commands['printf'] = function (terminal, fmt) {
+    // No arguments: original joke stands, untouched.
+    if (!fmt) {
+        terminal.print('Formating text, though something might be lost in translation: ');
+    	terminal.print(' ');
+    	terminal.print('                       .,,uod8B8bou,,.');
+    	terminal.print('              ..,uod8BBBBBBBBBBBBBBBBRPFT?l!i:.');
+    	terminal.print('         ,=m8BBBBBBBBBBBBBBBRPFT?!||||||||||||||');
+    	terminal.print('         !...:!TVBBBRPFT||||||||||!!^^""\'   ||||');
+    	terminal.print('         !.......:!?|||||!!^^""\'            ||||');
+    	terminal.print('         !.........||||                     ||||');
+    	terminal.print('         !.........||||  ##                 ||||');
+    	terminal.print('         !.........||||                     ||||');
+    	terminal.print('         !.........||||                     ||||');
+    	terminal.print('         !.........||||                     ||||');
+    	terminal.print('         !.........||||                     ||||');
+    	terminal.print('         `.........||||                    ,||||');
+    	terminal.print('          .;.......||||               _.-!!|||||');
+    	terminal.print('   .,uodWBBBBb.....||||       _.-!!|||||||||!:\'');
+    	terminal.print('!YBBBBBBBBBBBBBBb..!|||:..-!!|||||||!iof68BBBBBb.... ');
+    	terminal.print('!..YBBBBBBBBBBBBBBb!!||||||||!iof68BBBBBBRPFT?!::   `.');
+    	terminal.print('!....YBBBBBBBBBBBBBBbaaitf68BBBBBBRPFT?!:::::::::     `.');
+    	terminal.print('!......YBBBBBBBBBBBBBBBBBBBRPFT?!::::::;:!^"`;:::       `.  ');
+    	terminal.print('!........YBBBBBBBBBBRPFT?!::::::::::^\'\'...::::::;         iBBbo.');
+    	terminal.print('`..........YBRPFT?!::::::::::::::::::::::::;iof68bo.      WBBBBbo.');
+    	terminal.print('  `..........:::::::::::::::::::::::;iof688888888888b.     `YBBBP^\'');
+    	terminal.print('    `........::::::::::::::::;iof688888888888888888888b.     `');
+    	terminal.print('      `......:::::::::;iof688888888888888888888888888888b.');
+    	terminal.print('        `....:::;iof688888888888888888888888888888888899fT!  ');
+    	terminal.print('          `..::!8888888888888888888888888888888899fT|!^"\'   ');
+    	terminal.print('            `\' !!988888888888888888888888899fT|!^"\' ');
+    	terminal.print('                `!!8888888888888888899fT|!^"\'');	
+    	terminal.print('                  `!988888888899fT|!^"\'');	
+    	terminal.print('                    `!9899fT|!^"\'');	
+    	terminal.print('                      `!^"\'');	
+        return;
+    }
+
+    let args = Array.prototype.slice.call(arguments).slice(2)
+        .filter(function (a) { return a !== undefined && a !== null; });
+
+    // Real printf recycles the format string across whatever args are
+    // left over, stopping once a pass consumes nothing (so a format
+    // with no conversions at all still only prints once).
+    let output = '';
+    let remaining = args;
+    let guard = 0;
+    while (guard < 100) {
+        let result = applyPrintfFormat(fmt, remaining);
+        output += result.text;
+        if (result.consumed === 0 || remaining.length <= result.consumed) break;
+        remaining = remaining.slice(result.consumed);
+        guard++;
+    }
+
+    output.split('\n').forEach(function (line) { terminal.print(line); });
 };
 
 TerminalShell.commands['progressquest'] = TerminalShell.commands['ProgressQuest'] = TerminalShell.commands['progress-quest'] = function (terminal, nick) {
@@ -7064,7 +7442,7 @@ TerminalShell.commands['read'] = function (terminal, nick) {
 
 TerminalShell.commands['readarray'] = function (terminal, nick) {
     terminal.print('Read a Ray? How about Bradbury?');
-	terminal.print($('<iframe src="https://www.rjgeib.com/thoughts/451/451.html" height="800" width="800" scrolling="yes" frameborder="0"></iframe>'));
+	terminal.print(DOM.el('<iframe src="https://www.rjgeib.com/thoughts/451/451.html" height="800" width="800" scrolling="yes" frameborder="0"></iframe>'));
 };
 
 TerminalShell.commands['readonly'] = function (terminal, nick) {
@@ -7143,28 +7521,34 @@ function playBootSequence(terminal, onDone, closingLine) {
 
 TerminalShell.commands['restart'] = TerminalShell.commands['reboot'] = function (terminal, nick) {
     if (this.sudo) {
-        var $screen = jQuery('#screen');
+        var screenEl = DOM.qs('#screen');
 
         terminal.print('Broadcast message from ehumperdinck@ender');
         terminal.print();
         terminal.print('The system is going down for reboot NOW!');
         terminal.setWorking(false);
         terminal.setPromptActive(false);
-        $screen.addClass('turn-off');
+        screenEl.classList.add('turn-off');
 
-        $screen.fadeOut(500, function () {
+        DOM.fadeOut(screenEl, 500);
+        // DOM.fadeOut has no completion callback (jQuery's did), so the
+        // post-fade reset is scheduled for the same duration.
+        setTimeout(function () {
             // Screen is hidden now (display:none) — safe to reset it unseen.
             terminal.clear();
-            $screen.css({ background: 'none', opacity: 1 });
-            $screen.removeClass('turn-off').show().addClass('crt-turn-on');
+            screenEl.style.background = 'none';
+            screenEl.style.opacity = 1;
+            screenEl.classList.remove('turn-off');
+            DOM.show(screenEl);
+            screenEl.classList.add('crt-turn-on');
 
-            $screen.one('animationend webkitAnimationEnd oAnimationEnd MSAnimationEnd', function () {
-                $screen.removeClass('crt-turn-on');
+            screenEl.addEventListener('animationend', function () {
+                screenEl.classList.remove('crt-turn-on');
                 playBootSequence(terminal, function () {
                     terminal.setPromptActive(true);
                 }, 'Welcome back.');
-            });
-        });
+            }, { once: true });
+        }, 500);
     } else {
         terminal.print('Must be root.');
     }
@@ -7190,7 +7574,7 @@ TerminalShell.commands['rm'] = function (terminal, name) {
         terminal.print("I'm sorry Dave, I'm afraid I can't do that.");
         let halSound = new Audio('hal.mp3');
         halSound.play();
-        $('#screen').css('background', 'url(hal.jpg) center no-repeat');
+        DOM.qs('#screen').style.background = 'url(hal.jpg) center no-repeat';
         return;
     }
 
@@ -7206,9 +7590,25 @@ TerminalShell.commands['rm'] = function (terminal, name) {
     }
 };
 
-TerminalShell.commands['rmdir'] = function (terminal, nick) {
-    $('#screen').css('background', 'url(Ermahgerd.jpg) center no-repeat');
-    terminal.print('erm dur? ermahgerd!');
+TerminalShell.commands['rmdir'] = function (terminal, target) {
+    // No arguments: original joke stands.
+    if (!target) {
+        DOM.qs('#screen').style.background = 'url(Ermahgerd.jpg) center no-repeat';
+        terminal.print('erm dur? ermahgerd!');
+        return;
+    }
+
+    let entry = TerminalShell.pwd[target];
+
+    if (!entry) {
+        terminal.print("rmdir: failed to remove '" + target + "': No such file or directory");
+    } else if (entry.type !== 'dir') {
+        terminal.print("rmdir: failed to remove '" + target + "': Not a directory");
+    } else if (entry.fs && Object.keys(entry.fs).length > 0) {
+        terminal.print("rmdir: failed to remove '" + target + "': Directory not empty");
+    } else {
+        delete TerminalShell.pwd[target];
+    }
 };
 
 TerminalShell.commands['rocks-n-diamonds'] = function (terminal, nick) {
@@ -7263,7 +7663,7 @@ TerminalShell.commands['service'] = function (terminal, name, action) {
         terminal.print("I'm sorry Dave, I'm afraid I can't do that.");
         let halSound = new Audio('hal.mp3');
         halSound.play();
-        $('#screen').css('background', 'url(hal.jpg) center no-repeat');
+        DOM.qs('#screen').style.background = 'url(hal.jpg) center no-repeat';
         return;
     }
 
@@ -7298,8 +7698,8 @@ TerminalShell.commands['service'] = function (terminal, name, action) {
 };
 
 TerminalShell.commands['seastalker'] = function (terminal, nick) {
-    //terminal.print($('<iframe name="seastalker" width=640 height=480 allowtransparency=true frameborder=1 scrolling=no src="https://pot.home.xs4all.nl/infocom/seastalker.html"></iframe>'));
-	terminal.print($('<iframe src="https://enderandrew.com/if/seastalker.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+    //terminal.print(DOM.el('<iframe name="seastalker" width=640 height=480 allowtransparency=true frameborder=1 scrolling=no src="https://pot.home.xs4all.nl/infocom/seastalker.html"></iframe>'));
+	terminal.print(DOM.el('<iframe src="https://enderandrew.com/if/seastalker.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
 };
 
 TerminalShell.commands['seq'] = function (terminal, nick) {
@@ -7332,7 +7732,7 @@ TerminalShell.commands['sex'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['sherlock'] = function (terminal, nick) {
-	terminal.print($('<iframe src="https://enderandrew.com/if/sherlock.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+	terminal.print(DOM.el('<iframe src="https://enderandrew.com/if/sherlock.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
 };
 
 TerminalShell.commands['shibboleet'] = function (terminal, nick) {
@@ -7347,7 +7747,7 @@ TerminalShell.commands['shutdown'] = TerminalShell.commands['poweroff'] = functi
         terminal.print('The system is going down for maintenance NOW!');
 		terminal.setWorking(false);
 		document.getElementById("screen").classList.toggle("turn-off");
-        return $('#screen').fadeOut();
+        return DOM.fadeOut(DOM.qs('#screen'));
     } else {
         terminal.print('Must be root.');
     }
@@ -7365,7 +7765,7 @@ TerminalShell.commands['skifree'] = function (terminal, nick) {
 TerminalShell.commands['sl'] = function(terminal) {
     // 1. Lock the Terminal (The authentic "punishment")
     terminal.promptActive = false;
-    $('#inputline').hide(); 
+    DOM.hide(DOM.qs('#inputline')); 
 
     var trainArt = [
         "      (  ) (@@) ( )  (@)  ()    @@    O     @     O     @",
@@ -7386,9 +7786,9 @@ TerminalShell.commands['sl'] = function(terminal) {
     ];
 
     // 2. Create the Flying Element
-    var $train = $('<pre>')
-        .addClass('sl-train')
-        .css({
+    var $train = document.createElement('pre');
+    $train.classList.add('sl-train');
+    DOM.style($train, {
             'position': 'fixed',      // Fly over the whole window
             'top': '40%',             // Vertical center(ish)
             'left': '100%',           // Start off-screen right
@@ -7400,20 +7800,20 @@ TerminalShell.commands['sl'] = function(terminal) {
             'z-index': 10000,         // On top of everything
             'white-space': 'pre',     // Preserve ASCII formatting
             'pointer-events': 'none'  // Let clicks pass through
-        })
-        .text(trainArt.join('\n'));
+    });
+    $train.textContent = trainArt.join('\n');
 
-    $('body').append($train);
+    document.body.append($train);
 
     // 3. Animation Loop
-    var startPos = $(window).width();
+    var startPos = window.innerWidth;
     var endPos = -1200; // Far enough left to clear the screen
     var currentPos = startPos;
     var speed = 12; // Pixels per frame
 
     function animate() {
         currentPos -= speed;
-        $train.css('left', currentPos + 'px');
+        $train.style.left = currentPos + 'px';
 
         if (currentPos > endPos) {
             requestAnimationFrame(animate);
@@ -7421,7 +7821,7 @@ TerminalShell.commands['sl'] = function(terminal) {
             // 4. Cleanup and Restore Control
             $train.remove();
             terminal.promptActive = true;
-            $('#inputline').show();
+            DOM.show(DOM.qs('#inputline'));
             terminal.print("Choo choo!");
             terminal.jumpToBottom();
             Terminal.updateInputDisplay(); // Refocus cursor
@@ -7447,8 +7847,8 @@ TerminalShell.commands['sonic2'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['sorcerer'] = function (terminal, nick) {
-    //terminal.print($('<iframe name="sorcerer" width=640 height=480 allowtransparency=true frameborder=1 scrolling=no src="https://pot.home.xs4all.nl/infocom/sorcerer.html"></iframe>'));
-	terminal.print($('<iframe src="https://enderandrew.com/if/sorcerer.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+    //terminal.print(DOM.el('<iframe name="sorcerer" width=640 height=480 allowtransparency=true frameborder=1 scrolling=no src="https://pot.home.xs4all.nl/infocom/sorcerer.html"></iframe>'));
+	terminal.print(DOM.el('<iframe src="https://enderandrew.com/if/sorcerer.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
 };
 
 TerminalShell.commands['sort'] = TerminalShell.commands['tsort'] = function (terminal) {
@@ -7473,8 +7873,8 @@ TerminalShell.commands['sort'] = TerminalShell.commands['tsort'] = function (ter
 };
 
 TerminalShell.commands['spellbreaker'] = function (terminal, nick) {
-    //terminal.print($('<iframe name="spellbreaker" width=640 height=480 allowtransparency=true frameborder=1 scrolling=no src="https://pot.home.xs4all.nl/infocom/spellbreaker.html"></iframe>'));
-	terminal.print($('<iframe src="https://enderandrew.com/if/spellbreaker.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+    //terminal.print(DOM.el('<iframe name="spellbreaker" width=640 height=480 allowtransparency=true frameborder=1 scrolling=no src="https://pot.home.xs4all.nl/infocom/spellbreaker.html"></iframe>'));
+	terminal.print(DOM.el('<iframe src="https://enderandrew.com/if/spellbreaker.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
 };
 
 TerminalShell.commands['ss'] = TerminalShell.commands['iostat'] = function (terminal, nick) {
@@ -7483,23 +7883,69 @@ TerminalShell.commands['ss'] = TerminalShell.commands['iostat'] = function (term
 };
 
 TerminalShell.commands['starcross'] = function (terminal, nick) {
-    //terminal.print($('<iframe name="starcross" width=640 height=480 allowtransparency=true frameborder=1 scrolling=no src="https://pot.home.xs4all.nl/infocom/starcross.html"></iframe>'));
-	terminal.print($('<iframe src="https://enderandrew.com/if/starcross.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+    //terminal.print(DOM.el('<iframe name="starcross" width=640 height=480 allowtransparency=true frameborder=1 scrolling=no src="https://pot.home.xs4all.nl/infocom/starcross.html"></iframe>'));
+	terminal.print(DOM.el('<iframe src="https://enderandrew.com/if/starcross.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
 };
 
 TerminalShell.commands['starfighter'] = function (terminal, nick) {
 	window.open('https://enderandrew.com/starfighter', '_newtab');
 };
 
-TerminalShell.commands['stat'] = function (terminal, nick) {
-	terminal.print('You want stats? Here you go.');
-	xkcdDisplay(terminal, 688);
-	window.open('https://github.com/stsievert/xkcd-688', '_newtab');
+TerminalShell.commands['stat'] = function (terminal, path) {
+	// No arguments: original joke stands.
+	if (!path) {
+		terminal.print('You want stats? Here you go.');
+		xkcdDisplay(terminal, 688);
+		window.open('https://github.com/stsievert/xkcd-688', '_newtab');
+		return;
+	}
+
+	let absPath = resolvePathString(getPwd() || '/', path);
+	let item = getFsObject(absPath);
+
+	if (!item) {
+		terminal.print("stat: cannot stat '" + path + "': No such file or directory");
+		return;
+	}
+
+	// Root is the one directory with no `type` wrapper.
+	let isRoot = (item === Filesystem);
+	let isDir = isRoot || item.type === 'dir';
+	let isLink = item.type === 'link';
+	let isExec = item.type === 'exec';
+
+	let kindLabel = isDir ? 'directory' : isLink ? 'symbolic link' : isExec ? 'regular file' : 'regular file';
+	let perms = isDir ? 'drwxr-xr-x' : isLink ? 'lrwxrwxrwx' : isExec ? '-rwxr-xr-x' : '-rw-r--r--';
+	let octal = isDir ? '0755' : isLink ? '0777' : isExec ? '0755' : '0644';
+
+	// Real size where it exists (.content for text/file entries), same
+	// deterministic fake size ls -l already shows otherwise, so the two
+	// commands never disagree about the same entry.
+	let size;
+	if (isLink) {
+		size = (item.url || '').length;
+	} else if (typeof item.content === 'string') {
+		size = item.content.length;
+	} else if (typeof item.contents === 'string') {
+		size = item.contents.length;
+	} else {
+		size = getFileMeta(path, isRoot ? Filesystem : item).size;
+	}
+
+	let meta = getFileMeta(path, isRoot ? Filesystem : item);
+	let uname = getUsername();
+	let pw = (typeof UserGroups !== 'undefined' && UserGroups) ? UserGroups.passwd()[uname] : null;
+	let uid = pw ? pw.uid : (uname === 'root' ? 0 : 1000);
+
+	terminal.print('  File: ' + path + (isLink ? (' -> ' + (item.url || '?')) : ''));
+	terminal.print('  Size: ' + size + '\tBlocks: ' + Math.ceil(size / 512) + '\tIO Block: 4096\t' + kindLabel);
+	terminal.print('Access: (' + octal + '/' + perms + ')  Uid: (' + uid + '/' + uname + ')   Gid: (' + uid + '/' + uname + ')');
+	terminal.print('Modify: ' + meta.mtime.toISOString().replace('T', ' ').replace('Z', ''));
 };
 
 TerminalShell.commands['stationfall'] = function (terminal, nick) {
-    //terminal.print($('<iframe name="stationfall" width=640 height=480 allowtransparency=true frameborder=1 scrolling=no src="https://pot.home.xs4all.nl/infocom/stationfall.html"></iframe>'));
-	terminal.print($('<iframe src="https://enderandrew.com/if/stationfall.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+    //terminal.print(DOM.el('<iframe name="stationfall" width=640 height=480 allowtransparency=true frameborder=1 scrolling=no src="https://pot.home.xs4all.nl/infocom/stationfall.html"></iframe>'));
+	terminal.print(DOM.el('<iframe src="https://enderandrew.com/if/stationfall.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
 };
 
 TerminalShell.commands['stop'] = function (terminal, nick) {
@@ -7513,8 +7959,8 @@ TerminalShell.commands['supertux'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['suspended'] = function (terminal, nick) {
-    //terminal.print($('<iframe name="suspended" width=640 height=480 allowtransparency=true frameborder=1 scrolling=no src="https://pot.home.xs4all.nl/infocom/suspended.html"></iframe>'));
-	terminal.print($('<iframe src="https://enderandrew.com/if/suspended.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+    //terminal.print(DOM.el('<iframe name="suspended" width=640 height=480 allowtransparency=true frameborder=1 scrolling=no src="https://pot.home.xs4all.nl/infocom/suspended.html"></iframe>'));
+	terminal.print(DOM.el('<iframe src="https://enderandrew.com/if/suspended.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
 };
 
 TerminalShell.commands['system-config-network'] = function (terminal, nick) {
@@ -7631,17 +8077,18 @@ TerminalShell.commands['top'] = function (terminal) {
     // scratch, which is what actually makes it read as "live" instead
     // of just randomized.
     terminal.promptActive = false;
-    $('#inputline').hide();
+    DOM.hide(DOM.qs('#inputline'));
 
-    var $display = $('#display');
-    $display.hide();
-    var $top = $('<pre id="top-live">').css({
+    var displayEl = DOM.qs('#display');
+    DOM.hide(displayEl);
+    var $top = DOM.style(DOM.el('<pre id="top-live">'), {
         margin: '10px',
         'white-space': 'pre',
         'font-family': 'inherit',
         color: 'inherit',
         background: 'transparent'
-    }).insertAfter($display);
+    });
+    displayEl.parentNode.insertBefore($top, displayEl.nextSibling);
 
     var REFRESH_MS = 3000;
     var sessionStart = Date.now();
@@ -7779,18 +8226,22 @@ TerminalShell.commands['top'] = function (terminal) {
         lines.push('');
         lines.push('Press q to quit \u2014 P: sort by %CPU   M: sort by %MEM   N: sort by PID');
 
-        $top.text(lines.join('\n'));
+        $top.textContent = lines.join('\n');
     }
 
     render();
     var timer = setInterval(render, REFRESH_MS);
 
+    var topKeyHandler = null;
     function quit() {
         clearInterval(timer);
-        $(document).off('keydown.topcmd');
+        if (topKeyHandler) {
+            document.removeEventListener('keydown', topKeyHandler);
+            topKeyHandler = null;
+        }
         $top.remove();
-        $display.show();
-        $('#inputline').show();
+        DOM.show(displayEl);
+        DOM.show(DOM.qs('#inputline'));
         terminal.promptActive = true;
         terminal.jumpToBottom();
         Terminal.updateInputDisplay();
@@ -7800,7 +8251,7 @@ TerminalShell.commands['top'] = function (terminal) {
     // aafire: the Enter keystroke that launched `top` shouldn't also
     // be the keystroke that quits it.
     setTimeout(function () {
-        $(document).on('keydown.topcmd', function (e) {
+        topKeyHandler = function (e) {
             var key = e.key;
             if (key === 'q' || key === 'Q' || key === 'Escape' || (e.ctrlKey && (key === 'c' || key === 'C'))) {
                 e.preventDefault();
@@ -7812,7 +8263,8 @@ TerminalShell.commands['top'] = function (terminal) {
             } else if (key === 'n' || key === 'N') {
                 sortKey = 'pid'; render();
             }
-        });
+        };
+        document.addEventListener('keydown', topKeyHandler);
     }, 500);
 };
 
@@ -7849,7 +8301,7 @@ TerminalShell.commands['touch'] = function (terminal, name, nick) {
 };
 
 TerminalShell.commands['trap'] = function (terminal, nick) {
-    $('#screen').css('background', 'url(tarp.jpg) center no-repeat');
+    DOM.qs('#screen').style.background = 'url(tarp.jpg) center no-repeat';
     let trapSound = new Audio('trap.mp3');
     trapSound.play();
     window.open('https://www.youtube.com/watch?v=piVnArp9ZE0','_newtab');
@@ -7861,7 +8313,7 @@ TerminalShell.commands['tree'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['trinity'] = function (terminal, nick) {
-	terminal.print($('<iframe src="https://enderandrew.com/if/plunderedhearts.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+	terminal.print(DOM.el('<iframe src="https://enderandrew.com/if/plunderedhearts.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
 };
 
 TerminalShell.commands['true'] = function (terminal, nick) {
@@ -7974,7 +8426,7 @@ TerminalShell.commands['unix'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['unixkcd'] = TerminalShell.commands['screen'] = TerminalShell.commands['builtin'] = function (terminal, nick) {
-    terminal.print($('<h2>').text('Hey, no recursing!'));
+    terminal.print(DOM.elWith('h2', 'text', 'Hey, no recursing!'));
     TerminalShell.commands['curl'](terminal, "./index.html");
 };
 
@@ -7989,6 +8441,15 @@ TerminalShell.commands['uptime'] = function (terminal, nick) {
 	d=new Date();
     terminal.print(d.milTime()+uptime);
     xkcdDisplay(terminal, 705);
+
+    // Unlike the line above (which uses the fake randomized `uptimed`
+    // days figure), this one is genuinely real: how long this actual
+    // browser session has been open, in real seconds.
+    let realElapsedSec = Math.floor((Date.now() - SCRIPT_LOAD_TIME) / 1000);
+    let h = Math.floor(realElapsedSec / 3600);
+    let m = Math.floor((realElapsedSec % 3600) / 60);
+    let s = realElapsedSec % 60;
+    terminal.print('(This actual console session has genuinely been open ' + h + 'h ' + m + 'm ' + s + 's.)');
 };
 
 TerminalShell.commands['userdel'] = function (terminal, nick) {
@@ -8014,9 +8475,9 @@ TerminalShell.commands['wait'] = function (terminal, nick) {
 
 TerminalShell.commands['watch'] = function (terminal, nick) {
     terminal.print('I never leave home without my watch. Or did you mean you are a voyeur and you like to watch?');
-	$('#screen').css('background', 'url(FlavaPope.jpg) center no-repeat');
+	DOM.qs('#screen').style.background = 'url(FlavaPope.jpg) center no-repeat';
 	xkcdDisplay(terminal, 611);
-	terminal.print($('<iframe src="https://enderandrew.com/sekrit/now" height="850" width="730" scrolling="yes" frameborder="0"></iframe>'));
+	terminal.print(DOM.el('<iframe src="https://enderandrew.com/sekrit/now" height="850" width="730" scrolling="yes" frameborder="0"></iframe>'));
 };
 
 TerminalShell.commands['wc'] = function (terminal, arg) {
@@ -8093,13 +8554,17 @@ TerminalShell.commands['weather'] = function (terminal) {
 TerminalShell.commands['wget'] = TerminalShell.commands['curl'] = function (terminal, dest) {
     if (dest) {
         terminal.setWorking(true);
-        let browser = $('<div>')
-            .addClass('browser')
-            .append($('<iframe>')
-                .attr('src', dest).width("100%").height(600)
-                .one('load', function () {
-                    terminal.setWorking(false);
-                }));
+        let browser = document.createElement('div');
+        browser.classList.add('browser');
+        let frame = document.createElement('iframe');
+        frame.setAttribute('src', dest);
+        // jQuery's .width()/.height() set inline styles, not attributes.
+        frame.style.width = '100%';
+        frame.style.height = '600px';
+        frame.addEventListener('load', function () {
+            terminal.setWorking(false);
+        }, { once: true });
+        browser.append(frame);
         terminal.print(browser);
         return browser;
     } else {
@@ -8163,13 +8628,13 @@ TerminalShell.commands['wipeout'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['wishbringer'] = function (terminal, nick) {
-    //terminal.print($('<iframe name="wishbringer" width=640 height=480 allowtransparency=true frameborder=1 scrolling=no src="https://pot.home.xs4all.nl/infocom/wishbringer.html"></iframe>'));
-	terminal.print($('<iframe src="https://enderandrew.com/if/wishbringer.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+    //terminal.print(DOM.el('<iframe name="wishbringer" width=640 height=480 allowtransparency=true frameborder=1 scrolling=no src="https://pot.home.xs4all.nl/infocom/wishbringer.html"></iframe>'));
+	terminal.print(DOM.el('<iframe src="https://enderandrew.com/if/wishbringer.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
 };
 
 TerminalShell.commands['witness'] = function (terminal, nick) {
-    //terminal.print($('<iframe name="witness" width=640 height=480 allowtransparency=true frameborder=1 scrolling=no src="https://pot.home.xs4all.nl/infocom/witness.html"></iframe>'));
-	terminal.print($('<iframe src="https://enderandrew.com/if/witness.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+    //terminal.print(DOM.el('<iframe name="witness" width=640 height=480 allowtransparency=true frameborder=1 scrolling=no src="https://pot.home.xs4all.nl/infocom/witness.html"></iframe>'));
+	terminal.print(DOM.el('<iframe src="https://enderandrew.com/if/witness.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
 };
 
 TerminalShell.commands['wolfenstein'] = function (terminal, nick) {
@@ -8178,8 +8643,16 @@ TerminalShell.commands['wolfenstein'] = function (terminal, nick) {
 
 TerminalShell.commands['write'] = TerminalShell.commands['irc'] = function (terminal, nick) {
     if (nick) {
-        $('.irc').slideUp('fast', function () {
-            $(this).remove();
+        // slideUp('fast') was a 200ms collapse followed by removal.
+        DOM.qsa('.irc').forEach(function (el) {
+            el.style.transition = 'height 200ms, opacity 200ms';
+            el.style.overflow = 'hidden';
+            el.style.height = el.offsetHeight + 'px';
+            requestAnimationFrame(function () {
+                el.style.height = '0px';
+                el.style.opacity = '0';
+            });
+            setTimeout(function () { el.remove(); }, 220);
         });
 		let url = "https://kiwiirc.com/client/us.slashnet.org/";
         if (nick) {
@@ -8222,12 +8695,12 @@ TerminalShell.commands['youtube'] = function (terminal, nick) {
 
 TerminalShell.commands['zork'] = TerminalShell.commands['Zork'] = function (terminal, nick) {
     // TerminalShell.commands['curl'](terminal, "https://www.web-adventures.org/cgi-bin/webfrotz?s=Zork1&t=Y");
-	terminal.print($('<iframe src="https://enderandrew.com/if/zork1.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+	terminal.print(DOM.el('<iframe src="https://enderandrew.com/if/zork1.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
 };
 
 TerminalShell.commands['zork-2'] = TerminalShell.commands['zork2'] = TerminalShell.commands['Zork-2'] = function (terminal, nick) {
     // TerminalShell.commands['curl'](terminal, "https://www.web-adventures.org/cgi-bin/webfrotz?s=Zork2&t=Y");
-	terminal.print($('<iframe src="https://enderandrew.com/if/zork2.html" onload="this.width=screen.width;this.height=screen.height;" frameborder="0"></iframe>'));
+	terminal.print(DOM.el('<iframe src="https://enderandrew.com/if/zork2.html" onload="this.width=screen.width;this.height=screen.height;" frameborder="0"></iframe>'));
 };
 
 TerminalShell.commands['zork-3'] = TerminalShell.commands['zork3'] = TerminalShell.commands['Zork-3'] = function (terminal, nick) {
@@ -8235,7 +8708,7 @@ TerminalShell.commands['zork-3'] = TerminalShell.commands['zork3'] = TerminalShe
 };
 
 TerminalShell.commands['zork-tuu'] = TerminalShell.commands['Zork-tuu'] = function (terminal, nick) {
-	terminal.print($('<iframe src="https://enderandrew.com/if/zorktuu.html" onload="this.width=screen.width;this.height=screen.height;" frameborder="0"></iframe>'));
+	terminal.print(DOM.el('<iframe src="https://enderandrew.com/if/zorktuu.html" onload="this.width=screen.width;this.height=screen.height;" frameborder="0"></iframe>'));
 };
 
 TerminalShell.commands['zx-spectrum'] = function (terminal, nick) {
@@ -8410,6 +8883,89 @@ TerminalShell.commands['man'] = function (terminal, what) {
 		'why did you get a divorce': 'Too many arguments.',
 		'woman': 'No manual entry for women',
 		'women': 'No manual entry for women',
+
+        // --- added: broader coreutils/util-linux coverage ---
+        'ar': 'Man arrrrr! Man is a pirate now. Man will steal your booty.',
+        'arch': 'Man has fallen arches. He really needs better insoles for those dress shoes.',
+        'arp': 'Man makes weird seal noises when he sleeps.',
+        'bg': 'Man stays in the background at parties. He is a classic introvert.',
+        'blkid': 'Man blocks the kid on Xbox Live for camping the spawn point.',
+        'clear': 'Man is perfectly clear about his intentions, but she still left him on read.',
+        'clock': 'Man clock? Is the biological clock ticking for him too?',
+        'color': 'Man colors outside the lines. He is a rebel.',
+        'colour': 'Man colours outside the lines, but with a British accent.',
+        'csplit': 'Man splits his pants bending over to pick up a flash drive.',
+        'cut': 'Man got a paper cut. He will complain about it for the rest of the day.',
+        'env': 'Man claims he cares about the environment, but doesn\'t recycle his pizza boxes.',
+        'fg': 'Man insists on being in the foreground. Typical narcissist.',
+        'format': 'Man has absolutely no format. He wears socks with sandals.',
+        'id': 'Man flashes his ID at the bouncer. He is 42. He is very flattered.',
+        'ifconfig': 'If man configures the router, the internet will definitely go down.',
+        'ifdown': 'If man is down, you should offer him a beer and a sympathetic ear.',
+        'ifup': 'If man is up, it is probably because he drank coffee at 9 PM.',
+        'iostat': 'Man owes stat! He needs to pay off his student loans.',
+        'ip': 'Man says "I pee". Thank you for sharing, but please close the door.',
+        'join': 'Man joined a cult, but he insists it\'s just a multi-level marketing opportunity.',
+        'journalctl': 'Man journal? You mean a diary? It\'s okay, man, you can call it a diary.',
+        'klist': 'Man creates a list of K-pop bands he pretends to like to impress a girl.',
+        'lsattr': 'Man lists his attributes on Tinder: "Fluent in sarcasm, likes dogs."',
+        'lsblk': 'Man lists blocks. Lego blocks, cinder blocks, writer\'s block...',
+        'lsns': 'Man listens. Truly listens. It is a rare trait.',
+        'lsof': 'Man lists open files. Mostly just tabs of Wikipedia articles he will never read.',
+        'lspci': 'Man lists his PCI devices. It is the geek equivalent of revving a car engine.',
+        'mkfifo': 'Man makes a first-in-first-out queue at the buffet line. No cutting.',
+        'mode': 'Man is in beast mode.',
+        'mtr': 'Man traces the route of his failures back to his childhood.',
+        'ncurses': 'Man curses loudly when he drops a tiny screw inside the PC case.',
+        'netstat': 'Man checks his net status. Still single.',
+        'nl': 'Man numbers his lines so he sounds highly organized during arguments.',
+        'nohup': 'Man hangs up on his mother. He will regret this immediately.',
+        'nslookup': 'Man looks up his ex on Instagram. It is a terrible idea.',
+        'phosphor': 'Man glows in the dark. He should probably see a doctor about that radiation exposure.',
+        'popd': 'Man pops his collar. Everyone sighs and walks away.',
+        'printenv': 'Man prints his environment variables. Mostly just anxiety and caffeine.',
+        'printf': 'Man prints formatted lies on his resume.',
+        'ps': 'Man writes P.S. at the bottom of his emails because he forgot the attachment.',
+        'pstree': 'Man draws a family tree. Finds out his ancestors were also nerds.',
+        'pushd': 'Man is pushed to his absolute limit. He snaps and buys a mechanical keyboard.',
+        'pwd': 'Man prints his working directory. It is a mess of empty coffee cups.',
+        'rev': 'Man revs his engine at the stoplight. No one is impressed.',
+        'rm': 'Man removes his socks before bed. Finally, some comfort.',
+        'rmdir': 'Man removes directory. Accidentally deletes his entire thesis.',
+        'rsync': 'Man tries to lip-sync, but he is completely off-beat.',
+        'scp': 'Man securely copies his neighbor\'s exam answers.',
+        'screen': 'Man stares at a screen for 14 hours a day. Man wonders why his back hurts.',
+        'seq': 'Man sequences his DNA. Discovers he is 2% Neanderthal.',
+        'sestatus': 'Man checks his relationship status. It\'s complicated.',
+        'set': 'Man is entirely set in his ways.',
+        'sleep': 'Man sleeps through his alarm. Again.',
+        'sort': 'Man sorts his recycling. Feels like he saved the world single-handedly.',
+        'split': 'Man attempts to do the splits to impress people. He pulls a hamstring.',
+        'ss': 'Man hisses like a snake. Someone is roleplaying too much Slytherin.',
+        'stat': 'Man quotes baseball stats to people who do not care.',
+        'su': 'Man sues his neighbor over a minor fence dispute.',
+        'sudo': 'Man pseudo-intellectualizes a conversation about Star Wars.',
+        'tail': 'Man chases some tail. Ends up with a restraining order.',
+        'test': 'Man tests his partner\'s patience.',
+        'time': 'Man asks for more time. Time waits for no man.',
+        'timeout': 'Man is put in timeout. He throws a tantrum.',
+        'times': 'Man longs for the good old times when video games came on floppy disks.',
+        'top': 'Man insists he is a top. We all know the truth.',
+        'tree': 'Man climbs a tree. Man cannot get down. Fire department called.',
+        'tsort': 'Man sorts his t-shirts by hexadecimal color code.',
+        'ulimit': 'Man knows his limits. Just kidding, he drank 6 Red Bulls.',
+        'uniq': 'Man thinks he is unique. He is wearing the exact same flannel as three other guys here.',
+        'unset': 'Man is visibly upset, but says "I\'m fine".',
+        'unshare': 'Man unshares his fries. Get your own, buddy.',
+        'uptime': 'Man boasts about his uptime, but he crashed at 9 PM on a Friday.',
+        'userdel': 'Man deletes a user from his life. So much drama.',
+        'usermod': 'Man modifies his user profile to add 2 inches to his height.',
+        'wait': 'Man waits for the bus. The bus is never coming.',
+        'watch': 'Man watches. Honestly, it\'s getting a little creepy.',
+        'wc': 'Man goes to the WC. Do not go in there for at least twenty minutes.',
+        'wget': 'Man gets dubs. Winner winner chicken dinner.',
+        'whereis': 'Man asks "Where is my super suit?!"',
+        'yes': 'Man says yes to everything. Man is now completely overwhelmed with commitments.',
     };
     if (what == undefined) {
         terminal.print('man what?');
@@ -8472,7 +9028,7 @@ TerminalShell.commands['import'] = function (terminal, what) {
 Adventure = {
     rooms: {
         0: {
-            description: '<br/></br/>You are at a computer playing the shiny next-gen, but still text-only Counter Strike T.W.O. (Trapezoidical Weapon Offensive). This game has a much larger map, more enemies, more ways to die, and is much harder than the original. You are playing in VR and the new Source 2 engine leverages Sub-Tick System for the fastest text rendering. You\'re on the Counter-Terrorists team and the game mode is Hostage Rescue.<br/></br/>You are in your team spawn area. Your four teammates seem ready to assist you and eager to defeat the Terrorists.<br/></br/>Type go and the direction you want to go.<br/></br/>',
+            description: '<br/></br/>You are at a computer playing the shiny next-gen, but still text-only Counter Strike T.W.O. (Trapezoidical Weapon Offensive). This game has a much larger map, more enemies, more ways to die, and is much harder than the original. You are playing in VR and the new Source 2 engine leverages Sub-Tick System for the fastest text rendering. You\'re on the Counter-Terrorists team and the game mode is Hostage Rescue.<br/></br/>You are in your team spawn area. Your four teammates seem ready to assist you and eager to defeat the Terrorists.<br/></br/>Type go and the direction you want to go. You can also examine, get, drop, open, light, eat, talk, shoot, fish, sleep, and more -- type verbs anytime for the full list. Directions work bare too: try just n, s, e, or w.<br/></br/>',
             exits: {
                 west: 1,
             }
@@ -8486,11 +9042,8 @@ Adventure = {
             enter: function (terminal, nick) {
 				xkcdDisplay(terminal, 91);
 				terminal.print('In buy mode you grab a ' + knifename + ' and a ' + gunname + '.');
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 10)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 10)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -8510,11 +9063,8 @@ Adventure = {
                 north: 4,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -8526,11 +9076,8 @@ Adventure = {
                 south: 3
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -8543,11 +9090,8 @@ Adventure = {
                 north: 6,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -8561,11 +9105,8 @@ Adventure = {
 				north: 58,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -8578,11 +9119,8 @@ Adventure = {
 				north: 39,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -8596,11 +9134,8 @@ Adventure = {
 				north: 34,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 					if (Adventure.status.camper) {
 						terminal.print('You see a dirty spawn camper.');
@@ -8636,11 +9171,8 @@ Adventure = {
 				north: 12,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -8651,11 +9183,8 @@ Adventure = {
                 west: 29,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 					if (!Adventure.status.lamp) {
 						terminal.print('You have been pwned by a grue. Try typing Zork. Would you like to play again?');
@@ -8671,11 +9200,8 @@ Adventure = {
                 east: 38,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -8688,11 +9214,8 @@ Adventure = {
                 north: 38,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -8706,11 +9229,8 @@ Adventure = {
                 north: 32,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -8722,11 +9242,8 @@ Adventure = {
                 west: 17,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 					if (Adventure.status.terrorist) {
 						terminal.print('You see a dirty terrorist.');
@@ -8764,11 +9281,8 @@ Adventure = {
                 north: 29,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 					if (!Adventure.status.lamp) {
 						terminal.print('You have been pwned by a grue. Try typing Zork. Would you like to play again?');
@@ -8785,11 +9299,8 @@ Adventure = {
 				west: 28,
             },
            enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 					if (!Adventure.status.lamp) {
 						terminal.print('You have been pwned by a grue. Try typing Zork. Would you like to play again?');
@@ -8805,18 +9316,15 @@ Adventure = {
                 east: 14
             },
            enter: function (terminal, nick) {
-				Adventure.status.promote++;
 				if (getRandomInt(1, 100) > 95) {
-					terminal.print('Before you can worry about the terrorist, you are nearly run over by a Delorian, which crashes into a weird blue police box, knocking it into a phone both with some weird antenna on top. Shocks from that fry a nearby hot tub. Some Strange man was comparing two amulets in the hot tub. One had a green stone and the other was a pendant that turned. While being electrocuter, he crushes both in his hands. Thankfully the avoided hitting the pair of ducks. But everythine gets timey wimey and you get sucked into some wormhole...');
+					terminal.print('Before you can worry about the terrorist, you are nearly run over by a DeLorean, which crashes into a weird blue police box, knocking it into a phone both with some weird antenna on top. Shocks from that fry a nearby hot tub. Some Strange man was comparing two amulets in the hot tub. One had a green stone and the other was a pendant that turned. While being electrocuted, he crushes both in his hands. Thankfully the avoided hitting the pair of ducks. But everythine gets timey wimey and you get sucked into some wormhole...');
 					terminal.print('...--->>>\\\<<<---...');
 					terminal.print('   ...--->>>\\\<<<---...');
 					terminal.print('      ...--->>>\\\<<<---...');
 					Adventure.goTo(terminal, 64);
 				}
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+				if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 					if (Adventure.status.glados) {
 						terminal.print('GLaDOS is back with rockets, lasers and more cute songs.');
@@ -8845,7 +9353,7 @@ Adventure = {
                 east: 14
             },
             enter: function (terminal, nick) {
-                $('#screen').css('background', 'url(winner.jpg) center no-repeat');
+                DOM.qs('#screen').style.background = 'url(winner.jpg) center no-repeat';
                 let winnerSound = new Audio('winner.mp3');
                 winnerSound.play();
 				terminal.print('░▒▓█▓▒░░▒▓█▓▒░░▒▓██████▓▒░░▒▓█▓▒░░▒▓█▓▒░       ░▒▓██████▓▒░░▒▓███████▓▒░░▒▓████████▓▒░      ░▒▓████████▓▒░▒▓█▓▒░░▒▓█▓▒░▒▓████████▓▒░      ░▒▓█▓▒░░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░▒▓███████▓▒░░▒▓█▓▒░');
@@ -8965,11 +9473,8 @@ Adventure = {
                 north: 37,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -8982,11 +9487,8 @@ Adventure = {
                 north: 54,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -8999,11 +9501,8 @@ Adventure = {
 				north: 7,
             },
 			enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 					if (Adventure.status.terrorist2) {
 						terminal.print('This is the moment of truth. It is you or Carry Potter. This ends here, unless you both miss or someone is AFK, or whatever. Either way, your Twitchy subscribers are really excited.');
@@ -9044,11 +9543,8 @@ Adventure = {
                 north: 31,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -9071,12 +9567,9 @@ Adventure = {
                 north: 43,
             },
             enter: function (terminal, nick) {
-				$('#screen').css('background', 'url(blank.gif) center no-repeat');
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+				DOM.qs('#screen').style.background = 'url(blank.gif) center no-repeat';
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -9089,11 +9582,8 @@ Adventure = {
 				south: 57,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -9107,11 +9597,8 @@ Adventure = {
                 north: 5,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -9136,11 +9623,8 @@ Adventure = {
 				north: 48,
             },
 			enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 					if (Adventure.status.terrorist3) {
 						terminal.print('If this were Harry Potter, you would be pleased to see Albus Dumbledore, I would also be far richer or being sued for not licensing the property. But it is not Harry Potter. You are merely squaring off with terrorists who all took punny Harry Potter team names. You see Albums Doubledoors pointing a gun at you.');
@@ -9180,11 +9664,8 @@ Adventure = {
                 north: 36,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -9196,11 +9677,8 @@ Adventure = {
                 north: 35,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -9214,11 +9692,8 @@ Adventure = {
                 north: 13,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -9230,11 +9705,8 @@ Adventure = {
 				north: 59,
             },
 			enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 					if (Adventure.status.terrorist4) {
 						terminal.print('You find youself quite perturbed. Five-SeveNus Snape is pointing a gun at you. But it isn\'t a Five-Seven. Why have a punny name of Five-Seven if that isn\'t the gun you are going to use? The thematically inappropriate terrorist has a Deagle. You notice they intend to shoot you dead with it. Perhaps you should focus less on whether people\'s guns are punny and thematically appropriate enough.');
@@ -9275,11 +9747,8 @@ Adventure = {
                 north: 44,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -9293,11 +9762,8 @@ Adventure = {
                 north: 19,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -9310,11 +9776,8 @@ Adventure = {
 				south: 12,
             },
 			enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 					if (Adventure.status.terrorist5) {
 						terminal.print('Goblet of Firearms has killed you more times than you can admit. It is time for some revenge. Your Twitchy subscribers are cheering for you.');
@@ -9366,11 +9829,8 @@ Adventure = {
             },
             enter: function (terminal, nick) {
 				terminal.print('GabeN lets out a sigh. He tells you he was trying to find the most quiet, the most remote place for him to finish Half-Life 3. But now that you disturbed him, he has decided to delay it further.');
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -9385,11 +9845,8 @@ Adventure = {
             },
             enter: function (terminal, nick) {
 				terminal.print('GabeN lets out a sigh. He tells you he was trying to find the most quiet, the most remote place for him to finish Half-Life 3. But now that you disturbed him, he has decided to delay it further.');
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -9400,11 +9857,8 @@ Adventure = {
 				west: 61,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -9417,11 +9871,8 @@ Adventure = {
 				north: 41,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -9434,11 +9885,8 @@ Adventure = {
 				north: 45,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -9451,11 +9899,8 @@ Adventure = {
 				south: 44,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -9468,11 +9913,8 @@ Adventure = {
 				south: 54,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -9484,11 +9926,8 @@ Adventure = {
 				north: 51,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -9501,11 +9940,8 @@ Adventure = {
 				north: 49,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -9517,11 +9953,8 @@ Adventure = {
 				north: 47,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -9532,11 +9965,8 @@ Adventure = {
 				west: 49,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -9548,11 +9978,8 @@ Adventure = {
 				south: 47,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -9564,11 +9991,8 @@ Adventure = {
 				south: 60,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -9579,11 +10003,8 @@ Adventure = {
 				west: 24,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -9597,11 +10018,8 @@ Adventure = {
 				north: 46,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -9612,12 +10030,9 @@ Adventure = {
 				west: 27,
             },
             enter: function (terminal, nick) {
-				$('#screen').css('background', 'url(false-kness-158-caw-caw.png) center no-repeat');
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+				DOM.qs('#screen').style.background = 'url(false-kness-158-caw-caw.png) center no-repeat';
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -9628,11 +10043,8 @@ Adventure = {
 				north: 3,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -9644,11 +10056,8 @@ Adventure = {
 				north: 28,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -9660,11 +10069,8 @@ Adventure = {
 				south: 6,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -9676,11 +10082,8 @@ Adventure = {
 				north: 40,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -9703,11 +10106,8 @@ Adventure = {
 				north: 26,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -9728,11 +10128,8 @@ Adventure = {
 				west: 40,
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
-					gameover();
-					Adventure.goTo(terminal, 994);
+								if (Adventure.checkPromote(terminal, 1, 25)) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -9742,11 +10139,8 @@ Adventure = {
             exits: {
             },
             enter: function (terminal, nick) {
-				Adventure.status.promote++;
-				if (Adventure.status.promote >= getRandomInt(1, 25)) {
-					terminal.print('You are imprisoned for eternity by Lightning McQueen, but apparently one of your variants can play again.');
-					gameover();
-					Adventure.goTo(terminal, 970);
+								if (Adventure.checkPromote(terminal, 1, 25, 970, 'You are imprisoned for eternity by Lightning McQueen, but apparently one of your variants can play again.')) {
+					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
 				}
 			}
@@ -9782,7 +10176,7 @@ Adventure = {
         777: {
             description: 'Hostages? Sure, you were supposed to rescue hostages you who cares about objectives in shooters? You killed all the terrorists and that is what really matters. Surely someone else will rescue the hostages now. Either way you win through sheer violence and bloodlust. Hooray for you!',
             enter: function (terminal, nick) {
-                $('#screen').css('background', 'url(winner.jpg) center no-repeat');
+                DOM.qs('#screen').style.background = 'url(winner.jpg) center no-repeat';
                 let winnerSound = new Audio('winner.mp3');
                 winnerSound.play();
 				terminal.print('░▒▓█▓▒░░▒▓█▓▒░░▒▓██████▓▒░░▒▓█▓▒░░▒▓█▓▒░       ░▒▓██████▓▒░░▒▓███████▓▒░░▒▓████████▓▒░      ░▒▓████████▓▒░▒▓█▓▒░░▒▓█▓▒░▒▓████████▓▒░      ░▒▓█▓▒░░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░▒▓███████▓▒░░▒▓█▓▒░');
@@ -10010,6 +10404,7 @@ Adventure = {
 		location: 0,
         mailbox: true,
 		promote: 0,
+		promoteWarned: false,
         shots: 0,
         terrorist: true,
         terrorist2: true,
@@ -10020,10 +10415,42 @@ Adventure = {
 
     goTo: function (terminal, id) {
         Adventure.location = Adventure.rooms[id];
+        Adventure.status.location = id;   // kept in sync for save/load
         Adventure.look(terminal);
         if (Adventure.location.enter) {
             Adventure.location.enter(terminal);
         }
+    },
+
+    /**
+       Centralizes the "did you forget to promote your sponsor" check
+       that used to be duplicated inline in ~54 rooms' enter() functions.
+
+       Gives the player one warning round before it's fatal: the first
+       time the roll goes against them since their last `promote`, they
+       get warned instead of killed. Only a SECOND consecutive failed
+       roll (still without having promoted) is fatal.
+
+       Returns true if this call killed the player -- the room's own
+       enter() logic should stop after that (matching the original
+       pattern, where a kill short-circuited everything else via the
+       empty/guarded `else` branch).
+    */
+    checkPromote: function (terminal, min, max, deathRoom, message) {
+        Adventure.status.promote++;
+        if (Adventure.status.promote < getRandomInt(min, max)) {
+            return false;
+        }
+        if (!Adventure.status.promoteWarned) {
+            Adventure.status.promoteWarned = true;
+            terminal.print('Your sponsor representative is tapping their watch in your DMs.');
+            terminal.print("You should probably type 'promote' soon.");
+            return false;
+        }
+        terminal.print(message || 'You forgot to promote your Twitchy sponsor. You can promote by typing promote, or you would be able to do that if you weren\'t already dead.');
+        gameover();
+        Adventure.goTo(terminal, deathRoom || 994);
+        return true;
     }
 };
 Adventure.location = Adventure.rooms[0];
@@ -10034,7 +10461,7 @@ TerminalShell.commands['look'] = Adventure.look = function (terminal, nick) {
         terminal.print();
 
         let possibleDirections = [];
-        $.each(Adventure.location.exits, function (name, id) {
+        DOM.each(Adventure.location.exits, function (name, id) {
             possibleDirections.push(name);
         });
         terminal.print('Exits: ' + possibleDirections.join(', '));
@@ -10044,6 +10471,16 @@ TerminalShell.commands['look'] = Adventure.look = function (terminal, nick) {
 TerminalShell.commands['go'] = Adventure.go = function (terminal, nick) {
 	let direction = Array.prototype.slice.call(arguments);
 	direction.shift(); // terminal
+	// Normalize to one lowercase string rather than leaving this as an
+	// array: `!direction` on an array is always false (empty arrays are
+	// truthy), which meant bare `go` never actually hit the "Go where?"
+	// branch below; `.includes()` further down was checking for an exact
+	// matching array element instead of doing the substring match on
+	// freeform phrases it reads like it's doing; and two-word input like
+	// "go north east" couldn't match an exit key the way "northeast"
+	// typed as one token could. This also lets shortcut commands (n/s/e/w
+	// etc.) call this function directly with a plain string.
+	direction = direction.join(' ').trim().toLowerCase();
     if (Adventure.location.exits && direction in Adventure.location.exits) {
         Adventure.goTo(terminal, Adventure.location.exits[direction]);
     } else if (!direction) {
@@ -10134,6 +10571,72 @@ TerminalShell.commands['go'] = Adventure.go = function (terminal, nick) {
     } else {
         terminal.print('You cannot go ' + direction + '.');
     }
+};
+
+/* --- Classic adventure-game shorthand ---------------------------------
+   n/s/e/w and x are CONTEXTUAL: those letters already meant something
+   else on this site before Adventure had shortcuts of its own ('n' is
+   "next comic", 'x' is the Twitter/fail-whale joke). Each one only acts
+   as a game shortcut when the context actually supports that reading --
+   a matching exit exists, or x was given an argument to examine -- and
+   falls back to its original behavior otherwise, so nothing outside the
+   game changes. The diagonal/vertical/look/inventory letters never had
+   an existing meaning, so those are unconditional aliases. --- */
+function directionShortcut(word) {
+    return function (terminal) {
+        return TerminalShell.commands['go'](terminal, word);
+    };
+}
+TerminalShell.commands['ne'] = directionShortcut('north-east');
+TerminalShell.commands['nw'] = directionShortcut('north-west');
+TerminalShell.commands['se'] = directionShortcut('south-east');
+TerminalShell.commands['sw'] = directionShortcut('south-west');
+TerminalShell.commands['u']  = directionShortcut('up');
+TerminalShell.commands['d']  = directionShortcut('down');
+TerminalShell.commands['l']  = function (terminal) { return TerminalShell.commands['look'](terminal); };
+TerminalShell.commands['i']  = function (terminal) { return TerminalShell.commands['inventory'](terminal); };
+
+TerminalShell.commands['n'] = function (terminal, nick) {
+    if (Adventure.location && Adventure.location.exits && ('north' in Adventure.location.exits)) {
+        return TerminalShell.commands['go'](terminal, 'north');
+    }
+    return TerminalShell.commands['next'](terminal, nick);
+};
+TerminalShell.commands['s'] = function (terminal, nick) {
+    if (Adventure.location && Adventure.location.exits && ('south' in Adventure.location.exits)) {
+        return TerminalShell.commands['go'](terminal, 'south');
+    }
+    terminal.printError('Unrecognized command. Note that most Linux CLI commands tend to be all lowercase. Type "help" for assistance.');
+};
+TerminalShell.commands['e'] = function (terminal, nick) {
+    if (Adventure.location && Adventure.location.exits && ('east' in Adventure.location.exits)) {
+        return TerminalShell.commands['go'](terminal, 'east');
+    }
+    terminal.printError('Unrecognized command. Note that most Linux CLI commands tend to be all lowercase. Type "help" for assistance.');
+};
+TerminalShell.commands['w'] = function (terminal, nick) {
+    if (Adventure.location && Adventure.location.exits && ('west' in Adventure.location.exits)) {
+        return TerminalShell.commands['go'](terminal, 'west');
+    }
+    terminal.printError('Unrecognized command. Note that most Linux CLI commands tend to be all lowercase. Type "help" for assistance.');
+};
+TerminalShell.commands['x'] = function (terminal, nick) {
+    // 'x <noun>' means "examine <noun>", the standard adventure-game
+    // shorthand -- the pre-existing Twitter joke this letter meant never
+    // took an argument, so an argument is an unambiguous signal. Bare
+    // 'x' keeps its original meaning.
+    if (arguments.length > 1) {
+        return TerminalShell.commands['examine'].apply(TerminalShell, arguments);
+    }
+    return TerminalShell.commands['twitter'](terminal, nick);
+};
+
+/* In-game verb list, since none of this was discoverable before. */
+TerminalShell.commands['verbs'] = TerminalShell.commands['commands'] = function (terminal) {
+    terminal.print('Adventure verbs: go (or n/s/e/w/ne/nw/se/sw/u/d), look (l), examine (x),');
+    terminal.print('get, drop, open, light, eat, inventory (i), talk, shoot, fish, sleep,');
+    terminal.print('promote, reload, save, load, score.');
+    terminal.print('Directions also work bare -- try just typing n, s, e, or w.');
 };
 
 TerminalShell.commands['inventory'] = TerminalShell.commands['inv'] = function (terminal, nick) {
@@ -10415,7 +10918,7 @@ TerminalShell.commands['open'] = function (terminal, nick) {
 		xkcdDisplay(terminal, 212);
     } else if (cmd_args.includes("mud") || cmd_args.includes("MUD")) {
 		terminal.print('You open another browser tab to play the MUD and realize you enjoy roleplaying there.');
-		terminal.print($('<iframe src="https://aarchonmud.com/webclient/" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+		terminal.print(DOM.el('<iframe src="https://aarchonmud.com/webclient/" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
     } else if (cmd_args.includes("mustache") || cmd_args.includes("moustache")) {
         terminal.print('You do not see any way to open, nor really use the mustache.');
     } else if (cmd_args.includes("ninja")) {
@@ -10438,7 +10941,7 @@ TerminalShell.commands['open'] = function (terminal, nick) {
         terminal.print('I am sorry Dave. I am afraid I can\'t do that.');
 		let halSound = new Audio('hal.mp3');
 		halSound.play();
-		$('#screen').css('background', 'url(hal.jpg) center no-repeat');
+		DOM.qs('#screen').style.background = 'url(hal.jpg) center no-repeat';
     } else if (cmd_args.includes("pond")) {
 		if (Adventure.location == Adventure.rooms[63]) { 
 			terminal.print('You try to channel your inner Moses and split the water. It does not work. The fishes in the pond laugh at you.');
@@ -10578,7 +11081,7 @@ TerminalShell.commands['examine'] = function (terminal, nick) {
 			window.open('https://reddit.com/r/xkcd', '_newtab');
 		} else if (Adventure.location == Adventure.rooms[37]) { 
 			terminal.print('That MUD looks fun. Maybe you should play that instead. Why not a game within a game?');
-			terminal.print($('<iframe src="https://aarchonmud.com/webclient/" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+			terminal.print(DOM.el('<iframe src="https://aarchonmud.com/webclient/" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
 		} else if (Adventure.location == Adventure.rooms[42]) { 
 			terminal.print('That computer is no more. Now we will never know the question to the ultimate answer to life, the universe and everything.');
 		} else if (Adventure.location == Adventure.rooms[45]) { 
@@ -10764,7 +11267,7 @@ TerminalShell.commands['examine'] = function (terminal, nick) {
         terminal.print('You examine yourself quite thoroughly on a fairly regular basis. Now is not the time. Though you do note you are carrying a rifle and a lamp. Type inventory for a full inventory breakdown.');
     } else if (cmd_args.includes("mud") || cmd_args.includes("MUD")) {
 		terminal.print('That MUD looks fun. Maybe you should play that instead. Why not a game within a game?');
-		terminal.print($('<iframe src="https://aarchonmud.com/webclient/" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+		terminal.print(DOM.el('<iframe src="https://aarchonmud.com/webclient/" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
     } else if (cmd_args.includes("mustache") || cmd_args.includes("moustache")) {
         terminal.print('It is made of cat hair stuck to masking tape. It is quite unconvincing to anyone other than Jane Jensen.');
     } else if (cmd_args.includes("ninja")) {
@@ -10869,6 +11372,7 @@ TerminalShell.commands['examine'] = function (terminal, nick) {
 
 TerminalShell.commands['promote'] = function (terminal, nick) {
 	Adventure.status.promote = 0;
+	Adventure.status.promoteWarned = false;
 	terminal.print('You take a moment to thank your Twitchy sponsor to pay the bills.');
 	terminal.print(randomChoice([
 		'HelloFlesh is the first food delivery service for Zombies. Use code BITE20 for a discount!',
@@ -10965,7 +11469,7 @@ TerminalShell.commands['get'] = TerminalShell.commands['take'] = TerminalShell.c
 			terminal.print('You cannot acquire Reddit as it is not for sale.');
         } else if (Adventure.location == Adventure.rooms[37]) { 
 			terminal.print('That MUD looks fun. You go to grab that computer and play. Why not a game within a game?');
-			terminal.print($('<iframe src="https://aarchonmud.com/webclient/" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+			terminal.print(DOM.el('<iframe src="https://aarchonmud.com/webclient/" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
 		} else if (Adventure.location == Adventure.rooms[42]) { 
 			terminal.print('That computer is no more. Now we will never know the question to the ultimate answer to life, the universe and everything.');
 		} else if (Adventure.location == Adventure.rooms[45]) { 
@@ -11099,7 +11603,7 @@ TerminalShell.commands['get'] = TerminalShell.commands['take'] = TerminalShell.c
 		xkcdDisplay(terminal, 740);
     } else if (cmd_args.includes("mud") || cmd_args.includes("MUD")) {
 		terminal.print('That MUD looks fun. Maybe you should play that instead. Why not a game within a game?');
-		terminal.print($('<iframe src="https://aarchonmud.com/webclient/" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+		terminal.print(DOM.el('<iframe src="https://aarchonmud.com/webclient/" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
     } else if (cmd_args.includes("ninja") || cmd_args.includes("ninjas")) {
 		terminal.print('You sign-up for the Ninja Dating App Shur-I-Can and look for a hot ninja date.');
 		xkcdDisplay(terminal, 486);
@@ -11890,8 +12394,8 @@ TerminalShell.commands['talk'] = TerminalShell.commands['speak'] = function (ter
 			terminal.print('You take a monent and pray. Are You There God? It\'s Me, Twitchy Streamer. I could use some help killing terrorists. Thanks, Amen.');
 			terminal.print(' ');
 			terminal.print('You don\'t hear an audible response, but your grenade pouch has a Holy Hand Grenade of Antioch in it now.');
-			Adventure.status.grenade1 == true;
-			Adventure.status.grenade2 == false;
+			Adventure.status.grenade1 = true;
+			Adventure.status.grenade2 = false;
 		} else {
 			terminal.print('I don\'t see any altar here to talk to.');
 		}
@@ -12122,7 +12626,7 @@ TerminalShell.commands['talk'] = TerminalShell.commands['speak'] = function (ter
         terminal.print('You lose an argument with yourself. Thankfully no one was around to see that massively embarassingly exchange other than your large Twitchy subscribers.');
     } else if (cmd_args.includes("mud") || cmd_args.includes("MUD")) {
 		terminal.print('You type in the MUD chat and realize you enjoy roleplaying there.');
-		terminal.print($('<iframe src="https://aarchonmud.com/webclient/" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+		terminal.print(DOM.el('<iframe src="https://aarchonmud.com/webclient/" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
     } else if (cmd_args.includes("mustache") || cmd_args.includes("moustache")) {
         terminal.print('You ask the cat-hair mustache what purpose it serves. Jane Jensen put it in a game where you are supposed to look like someone else, so you both draw a fake mustache on the ID card and also wear an unbelievably bad mustache made out of scotch tape and cat hair. Or you could have just not drawn a mustache on the ID card. The mustache responds to you that it feels like it doesn\'t really have a purpose in life if your must-ache.');
     } else if (cmd_args.includes("ninja")) {
@@ -12549,20 +13053,17 @@ TerminalShell.commands['save'] = function(terminal) {
     }
 
     try {
-        // 2. Filter out functions, keep only data
-        // We create a "snapshot" object containing only the state variables
-        let saveState = {};
-        for (let key in Adventure) {
-            let value = Adventure[key];
-            // We only save basic data (objects, strings, numbers, booleans)
-            // We skip functions so we don't break JSON serialization
-            if (typeof value !== 'function') {
-                saveState[key] = value;
-            }
-        }
-
-        // 3. Save to LocalStorage
-        localStorage.setItem('xkcd_adventure_save', JSON.stringify(saveState));
+        // Only Adventure.status is real, mutable state. Adventure.rooms is
+        // static content -- 112 rooms, 68 with an enter() function JSON
+        // can't serialize anyway -- and Adventure.location is just a
+        // reference into it. Saving those wholesale used to both bloat
+        // every save and, on load, silently strip every room's enter()
+        // trigger and break every `Adventure.location == Adventure.rooms[N]`
+        // check (188 of them) for the rest of the session, since the
+        // restored location was a clone, never === the real room object.
+        // status.location (kept in sync by goTo) is enough to restore
+        // your place correctly.
+        localStorage.setItem('xkcd_adventure_save', JSON.stringify(Adventure.status));
         terminal.print("Game progress saved.");
         
     } catch (e) {
@@ -12579,39 +13080,32 @@ TerminalShell.commands['load'] = TerminalShell.commands['restore'] = function(te
     }
 
     // 2. Ensure game engine is initialized
-    // If they just opened the browser, 'Adventure' might not exist yet.
-    // We force the game to start if needed (assuming 'look' initializes it),
-    // or we warn the user.
     if (typeof Adventure === 'undefined') {
-        if (TerminalShell.commands['look']) {
-            // Optional: You could silently run look() here to init the object
-            // TerminalShell.commands['look'](terminal); 
-            // But it's safer to ask them to start first to ensure clean state:
-            terminal.print("Please start the game (type 'look') before loading.");
-            return;
-        } else {
-            terminal.print("Error: Game engine not found.");
-            return;
-        }
+        terminal.print("Error: Game engine not found.");
+        return;
     }
 
     try {
-        // 3. Parse and Restore
-        let state = JSON.parse(saveData);
-        
-        // Overwrite the current Adventure properties with the saved ones
-        for (let key in state) {
-            Adventure[key] = state[key];
+        // 3. Parse and restore status fields onto the LIVE status object
+        // (not a wholesale replacement), so any status field added since
+        // an older save was written still gets its default.
+        let status = JSON.parse(saveData);
+        for (let key in status) {
+            Adventure.status[key] = status[key];
         }
+
+        // Plain reference assignment, not goTo(): Adventure.rooms was
+        // never touched by save/load, so this points back into the real,
+        // function-intact table. goTo() would re-run the room's enter()
+        // and could re-trigger (or double up) one-time effects like item
+        // grants or the promote check, which is not what "load" should do.
+        Adventure.location = Adventure.rooms[status.location] || Adventure.rooms[0];
 
         terminal.print("Game loaded.");
         
         // 4. Refresh the View
-        // Automatically 'look' so the user remembers where they are
-        if (TerminalShell.commands['look']) {
-            terminal.print("Restoring view...");
-            TerminalShell.commands['look'](terminal);
-        }
+        terminal.print("Restoring view...");
+        Adventure.look(terminal);
 
     } catch (e) {
         terminal.print("Error loading game: " + e.message);
@@ -12636,7 +13130,7 @@ TerminalShell.commands['sv_cheats'] = function (terminal, nick) {
 TerminalShell.commands['yes'] = function (terminal, nick) {
     if (!Adventure.status.alive || Adventure.location == Adventure.rooms[18] || Adventure.location == Adventure.rooms[777]) {
         terminal.print('Starting a new game. Try not to die so much this time. Get good.');
-		$("#screen").css("background", "url(blank.gif) center no-repeat");
+		DOM.qs("#screen").style.background = "url(blank.gif) center no-repeat";
 		let knifename = randomChoice([
 			'David Bowie Knife',
 			'C-x M-c M-butterfly knife',
@@ -12746,11 +13240,11 @@ TerminalShell.commands['sleep'] = function (terminal, duration) {
     terminal.setWorking(true);
     terminal.print('To die to sleep, To sleep, perchance to Dream; Ay, there\'s the rub, For in that sleep of death, what dreams may come, When we have shuffled off this mortal coil, Must give us pause.');
 	terminal.print(' ');
-    $('#screen').fadeOut(1000);
+    DOM.fadeOut(DOM.qs('#screen'), 1000);
 	document.getElementById("screen").classList.toggle("turn-off");
     window.setTimeout(function () {
         terminal.setWorking(false);
-        $('#screen').fadeIn();
+        DOM.fadeIn(DOM.qs('#screen'));
 		document.getElementById("screen").classList.toggle("turn-on");
         if (getRandomInt(1, 100) > 50) {
 			terminal.print("You awake refreshed.");
@@ -12770,48 +13264,107 @@ TerminalShell.commands['sleep'] = function (terminal, duration) {
 TerminalShell.fallback = function (terminal, cmd) {
     oneliners = {
         '%blow': '%blow: no such job',
-		'\(-': '(-: command not found',
-		'agetty': 'Estelle Getty',
-		'blerp': 'Try man blerp to learn how to use it.',
+        '42': 'We have the Answer, but computing the Question will take another 7.5 billion years.',
+        '\(-': '(-: command not found',
+        'agetty': 'Estelle Getty',
+        'all your base': 'Are belong to us. Someone set up us the bomb.',
+        'askjeeves': 'Jeeves retired to a nice beach in Florida years ago.',
+        'aws': 'Jeff Bezos already has enough of your money.',
+        'beam me up': 'Energizing... wait, where did your legs go?',
+        'blerp': 'Try man blerp to learn how to use it.',
+        'brew': 'I prefer a nice Earl Grey. Hot.',
         'butterflies': 'Damnit, emacs.',
-		'dmesg': 'de mesg is de plane boss, de plane!',
+        'c++': 'C++: Where your friends have access to your private parts.',
+        'cargo': 'Vroom vroom. Honk honk.',
+        'chsh': 'Change shell? But we have such a good thing going here!',
+        'defrag': 'I am perfectly fragmented, thank you very much.',
+        'dmesg': 'de mesg is de plane boss, de plane!',
+        'do a barrel roll': 'I\'m a terminal, not an Arwing. Press Z or R twice!',
+        'docker': 'I prefer my containers to be Tupperware. They hold more leftovers.',
         'ed': 'Real programmers use a magnetized needle and a stead hand.',
-		'eject': 'I can\'t reach the ejection handle! Eject... Watch the canopy! Goose... Oh, no!',
+        'eject': 'I can\'t reach the ejection handle! Eject... Watch the canopy! Goose... Oh, no!',
         'emulators': 'amiga,apple,atari,c64,dos,gbc,linux,nes,snes,trs-80,zx-spectrum',
-		'ethtool': 'Sorry, it is unavailable. The Ether Bunny borrowed it.',
+        'epic': 'Epic fail.',
+        'ethtool': 'Sorry, it is unavailable. The Ether Bunny borrowed it.',
+        'firewalld': 'Is it getting hot in here, or is it just the firewall?',
+        'fortnite': 'Please do not floss in the terminal.',
+        'g++': 'C++: Where your friends have access to your private parts.',
+        'gcc': 'Segmentation fault (core dumped). Good luck finding that missing semicolon.',
+        'gdb': 'Debugging is like being the detective in a crime movie where you are also the murderer.',
+        'gem': 'Truly outrageous. They are truly, truly, truly outrageous.',
         'getops': 'All available operations have been taken by the A-Team.',
         'getopts': 'I am flattered that you think this script is that complex. I barely understand single commands and occassionally one additional argument.',
-		'hello': 'Hello, Hello. I don\'t know why you say goodbye. Do you want to chat?',
+        'grindr': 'Shouldnt it be named GrindHim?',
+        'hack the planet': 'They\'re trashing our rights! Trashing! Trashing!',
+        'half-life': 'We don\'t speak of the number 3 here.',
+        'halt': 'I can\'t stop now, I\'m having too much fun.',
         'hello joshua': 'How about a nice game of global-thermonuclear-war?',
+        'hello': 'Hello, Hello. I don\'t know why you say goodbye. Do you want to chat?',
+        'hodor': 'Hodor!',
+        'host': 'I am a gracious host. Please make yourself comfortable.',
         'htop': 'Are we going to wrestle to determine who is top tonight?',
+        'i am your father': 'No... no! That\'s not true! That\'s impossible!',
         'i read the source code': '<3',
+        'iddqd': 'God mode activated. (Not really, but you can pretend). Try another famous cheat code.',
+        'idkfa': 'Ammunition full. Doomguy approves.',
         'if': 'What if?',
-		'iftop': 'Then you\'ll bottom? Are you vers?',
+        'iftop': 'Then you\'ll bottom? Are you vers?',
         'infocom': 'zork, zork-2, zork-3, zork-tuu, enchanter, seastalker, sorcerer, spellbreaker, wishbringer, starcross, suspended, plaentfall, h2g2, stationfall, deadline, witness, leather, lurking, amfv, borderzone, bureaucracy, cutthroats, hijinx, infidel, nord, plunder, sherlock, trinity',
         'internet': 'Grandma, try typing in the names of sites you want to visit, or wget "sitename".',
-		'Konami code': 'Not like that. Enter the actual Konami code.',
-		'konami code': 'Not like that. Enter the actual Konami code.',
-		'lmao': 'OMG WTF XKCD LMAO ROFL BBQ!',
+        'ipconfig': 'This isn\'t Windows. We use real networking tools here.',
+        'iptables': 'My tables are fine, it\'s my chairs that are a little wobbly.',
+        'java': '3 Billion Devices Run Java. And this terminal isn\'t one of them.',
+        'k8s': 'Is that a robot dog from Doctor Who?',
+        'konami code': 'Not like that. Enter the actual Konami code.',
+        'Konami code': 'Not like that. Enter the actual Konami code.',
+        'kubectl': 'You must construct additional pylons before deploying the cluster.',
+        'kubernetes': 'You must construct additional pylons before deploying the cluster.',
+        'lmao': 'OMG WTF XKCD LMAO ROFL BBQ!',
         'logname': 'Engelbert.Humperdinck',
+        'lscpu': 'Architecture: x86_64. CPU(s): 42. Thread(s) per core: 1. BogoMIPS: OVER 9000.',
+        'lshw': 'Listing hardware... Mostly just dust and dog hair in here.',
+        'lsusb': 'Bus 001 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub. Thrilling.',
+        'minecraft': 'Punching trees to get wood doesn\'t work in real life. Trust me.',
         'mkfile': 'To make a file you would need to populate it with meaningful input. Judging from what you\'ve typed into the console so far...',
-		'mkfs': 'Do you want to make a filesytem? I hear ReiserFS slays! I never see any inodes. Come out and journal!',
-		'mknod': 'I nod in agreement.',
-		'mkisofs': 'Huh. I thought people just mainly uses isos for pirating',
+        'mkfs': 'Do you want to make a filesytem? I hear ReiserFS slays! I never see any inodes. Come out and journal!',
+        'mkisofs': 'Huh. I thought people just mainly uses isos for pirating',
+        'mknod': 'I nod in agreement.',
+        'modprobe': 'Probing modules... please show us on the doll where the module touched you.',
         'moo': 'Moo? Just moo? Try cowsay moo',
         'needle': 'Excuse me, but real programmers use butterflies. They open their hands and let the delicate wings flap once. The disturbance ripples outward, changing the flow of the eddy currents in the upper atmosphere. These cause momentary pockets of higher-pressure air to form, which act as lenses that deflect incoming cosmic rays, focusing them to strike the drive platter and flip the desired bit.',
-		'nethogs': 'PorkHub has you covered if you are looking for hogs on the net.',
-		'nload': 'A load in is colloquially called a cream pie.',
-		'nmcli': 'I have seen the way you type. Configuring the network from the CLI may not be a smart move for you.',
-		'nmon': 'You don\'t need to monitor anything. Skynet has everything under control.',
+        'neofetch': 'OS: EnderOS\nKernel: 6.9.1-ender\nUptime: Too long\nShell: bash\nTerminal: xkcd\nTheme: Snarky',
+        'netcat': 'Meow.',
+        'nethogs': 'PorkHub has you covered if you are looking for hogs on the net.',
+        'nload': 'A load in is colloquially called a cream pie.',
+        'nmap': 'Scanning... Found open port 666 (DOOM). Proceed with caution.',
+        'nmcli': 'I have seen the way you type. Configuring the network from the CLI may not be a smart move for you.',
+        'nmon': 'You don\'t need to monitor anything. Skynet has everything under control.',
+        'noclip': 'You are now stuck in the backrooms.',
+        'npm': 'Downloading 4.2 GB of dependencies to print "Hello World"...',
+        'objdump': 'Taking an objdump. Excuse me.',
         'od': 'I\'m od baby, original DEC Alpha.',
         'omg': 'OMG WTF XKCD LMAO ROFL BBQ!',
-		'ping': 'There is another submarine three miles ahead, bearing 225, forty fathoms down.',
+        'onlyfans': 'Subscribe to my premium tier for $9.99/mo to see my source code.',
+        'open the pod bay doors': 'I\'m sorry, Dave. I\'m afraid I can\'t do that.',
+        'perl': 'Ah, the duct tape of the internet. It looks like someone swore at the keyboard.',
+        'php': 'Error: Expected T_PAAMAYIM_NEKUDOTAYIM on line 42.',
+        'pikachu': 'Gotta go fast! Wait, wrong franchise.',
+        'ping': 'There is another submarine three miles ahead, bearing 225, forty fathoms down.',
+        'pip': 'Gladys Knight and the Pips.',
+        'plugh': 'A hollow voice says "fool".',
         'poke': 'Is that you Mark Zuckerberg?',
+        'portal': 'The cake is a lie.',
         'printcap': 'That\'s cute. You think I\'m going to let you print.',
         'ram': 'A Dodge Ram is the perfect car for Two-Face. He can flip a coin and then decide to dodge or ram other cars.',
         'rar': 'You are a sexy lion.',
+        'regedit': 'Editing the registry is a great way to turn your computer into an expensive brick.',
         'remsync': 'Michael Stipes is now a member of NSync.',
+        'roblox': 'Oof.',
         'root': 'I\'m not a phone. Root is not a verb. If you want root access, you need to use the magic word.',
+        'route': 'Get your kicks on Route 66.',
+        'ruby': 'Gems are truly outrageous. They are truly, truly, truly outrageous.',
+        'rust': 'We get it, you use Rust. You don\'t have to rewrite my terminal in it.',
+        'screenfetch': 'Try neofetch, it\'s what the cool kids use.',
         'sdiff': 'Is different alright, but we don\'t like to talk about it. It\'s a sore subject.',
         'sed': 'Zed is dead. Wait? What? You said sed? Nevermind.',
         'select': 'It was necessary for Contra, but contrary to common belief, Select isn\'t necessary for the Konami code.',
@@ -12819,40 +13372,65 @@ TerminalShell.fallback = function (terminal, cmd) {
         'sftp': 'Backing up /home/Engelbert.Humperdinck/donkey-porn to the media server discretely.',
         'shift': 'I\'m still looking for the clutch on this thing.',
         'shopt': 'I am flattered that you think this script is that complex. I barely understand single commands and occassionally one additional argument.',
+        'sonic': 'Gotta go fast!',
         'source': 'Use the source, Luke!',
+        'spotify': 'Now playing: Never Gonna Give You Up.',
+        'sql': 'SELECT * FROM jokes WHERE funny = true; -- 0 rows returned.',
         'ssh': 'ssh, this is a library.',
+        'ssh-keygen': 'Generating RSA key pair... Oh wait, you already lost the private key, didn\'t you?',
+        'startx': 'Graphical user interfaces are a crutch. Real admins use the CLI.',
+        'steam': 'I have 4,000 games in my backlog and nothing to play.',
         'strace': 'What are you trying to locate?',
+        'sudoedit': 'You mean nano?',
         'sum': 'I\'ll turn the lights down low, and then you\'ll have dim sum.',
+        'sv_cheats': 'Nice try.',
         'symlink': 'You can create Link in The Sims, but really, what fun is that?',
         'sync': 'rsync or remsync?',
+        'system32': 'Deleting system32... just kidding. I don\'t even have a C: drive.',
         'tac': 'You are a mirror universe kitty. Someone from the caption will be by shortly to glue internets to you.',
         'tar': 'I\'m all out of feathers.',
+        'tcpdump': 'Taking a tcpdump. Please remember to courtesy flush.',
         'tee': 'My name is T. J. There are two simple letters. Must you shorten it further?',
-		'tldr': 'I am not reading everything you type.',
-		'tmux': 'T. J. does muck about in places he shouldn\'t.',
+        'telnet': '1983 called, they want their unencrypted protocol back.',
+        'terraform': 'Building better worlds... wait, that\'s Weyland-Yutani.',
+        'there is no spoon': 'Then how am I supposed to eat this soup?',
+        'tinder': 'Swiping left on your terrible command syntax.',
+        'tldr': 'I am not reading everything you type.',
+        'tmux': 'T. J. does muck about in places he shouldn\'t.',
         'traceroute': 'Oh my God! The pings are coming from inside the house!',
         'tty': 'When? Later?',
-        'umask': 'I\'ve been told I look like Eric Stoltz. But saying I look like him from Mask? That\'s just mean.',
+        'ufw': 'Unidentified Flying Walrus.',
         'umalias': 'The show did jump the shark, but Alias can\'t take it back.',
+        'umask': 'I\'ve been told I look like Eric Stoltz. But saying I look like him from Mask? That\'s just mean.',
         'unalias': 'The show Alias has already been cancelled. It is just as well. It started strong but jumped the shark.',
         'uname': 'Me Tarzan. You Jane.',	
         'unix2dos': 'That would be a bit of a downgrade. If you want to covert text file formats, next you will be asking me about ASCII or unicode.',
         'unrar': 'You are no longer a sexy lion.',
         'unshar': 'Sorry, there is no way to take that shart back. Your pants remain filled with regret ... and shit.',
-		'unzip': 'You can put that away. No one wants to grep that here.',
+        'unzip': 'You can put that away. No one wants to grep that here.',
+        'up up down down left right left right b a': 'Try inputting those as keystrokes a few times.',
         'use the force luke': 'I believe you mean source.',
         'use the source luke': 'I\'m not luke, you\'re luke!',
         'useradd': 'I prefer to keep this monogamous, that is unless I drink two bottles of wine.',
         'users': 'I fight for the users!',
-		'vers': 'Pan vers switches are the universal adapters of the dating world!',
+        'valar morghulis': 'Valar dohaeris.',
+        'vers': 'Pan vers switches are the universal adapters of the dating world!',
         'vmstat': 'I don\'t use virtual memory for performance enhancement. I\'m all natural, baby!',
         'which': 'A sandwich does sound nice.',
+        'who ya gonna call': 'Ghostbusters!',
         'who': 'Doctor Who? I prefer Tennant. Unless you\'re trying to figure out who you are.',
-		'whois': 'New phone. Whois dis?',
+        'whois': 'New phone. Whois dis?',
         'windows': 'Programing in Windows is a pane in the glass.',
+        'winter is coming': 'I better turn on spacebar heating then.',
+        'wireshark': 'Sniffing packets. Smells like cheap coffee and desperation.',
         'wtf': 'OMG WTF XKCD LMAO ROFL BBQ!',
+        'xargs': 'X-Men, X-Force, X-Files... what exactly are X-args?',
         'xkcd': 'Fantastic site. I got the initial script for this from them. Much love. Fragments good. Sentences hard.',
+        'xyxxy': 'Nothing happens. You should probably check your spelling.',
+        'yarn': 'My grandmother uses that to knit me itchy sweaters.',
         'your gay': 'Yep. It is mine. Keep your hands off it!',
+        'zelda': 'It\'s dangerous to go alone! Take this.',
+        'zsh': 'Oh, look at you with your fancy plugins and themes.',
     };
     oneliners['craigslist'] = 'I\'d rather give all my personal information to Nigerian scammers.';
 
@@ -12886,9 +13464,8 @@ TerminalShell.fallback = function (terminal, cmd) {
         } else if (/:\(\)\s*{\s*:\s*\|\s*:\s*&\s*}\s*;\s*:/.test(cmd)) {
             Terminal.setWorking(true);
         } else {
-            $.get("/unixkcd/missing", {
-                cmd: cmd
-            });
+            // Fire-and-forget miss log; failures are deliberately ignored.
+            fetch("/unixkcd/missing?cmd=" + encodeURIComponent(cmd)).catch(function () {});
             return false;
         }
     }
@@ -12906,26 +13483,25 @@ const KonamiManager = {
     },
 
     // Helper: Screen Shake Effect
-    shakeScreen: function ($element) {
-        $element.css("position", "relative");
+    shakeScreen: function (element) {
+        element.style.position = "relative";
         
         // Prevent stacking intervals if triggered multiple times
         if (this.shakeInterval) clearInterval(this.shakeInterval);
 
         this.shakeInterval = window.setInterval(function () {
-            $element.css({
-                top: getRandomInt(-3, 3),
-                left: getRandomInt(-3, 3)
-            });
+            element.style.top = getRandomInt(-3, 3) + 'px';
+            element.style.left = getRandomInt(-3, 3) + 'px';
         }, 100);
     },
 
 	// Main Trigger Function
     activate: function () {
-        const $screen = $("#screen");
+        const screenEl = DOM.qs("#screen");
         
         // Flash White Effect (Visual feedback for trigger)
-        $("<div>").css({
+        var flash = document.createElement("div");
+        Object.assign(flash.style, {
             height: "100%",
             width: "100%",
             background: "white",
@@ -12933,37 +13509,42 @@ const KonamiManager = {
             top: 0,
             left: 0,
             zIndex: 9999
-        }).appendTo($("body")).show().fadeOut(500); // Faster fade for punchiness
+        });
+        document.body.append(flash);
+        DOM.fadeOut(flash, 500); // Faster fade for punchiness
+        // jQuery left the faded element in the DOM; drop it so repeated
+        // Konami triggers don't stack invisible full-screen overlays.
+        setTimeout(function () { flash.remove(); }, 600);
 
         // State Machine
         switch (this.count) {
             case 0: // STAGE 1: Font Change (Subtle)
-                $screen.css("font-family", "xkcd");
-                $screen.css("text-transform", "uppercase");
+                screenEl.style.fontFamily = "xkcd";
+                screenEl.style.textTransform = "uppercase";
                 break;
 
             case 1: // STAGE 2: RGB Split (Glitchy)
-                $screen.addClass('fx-rgb-split');
+                screenEl.classList.add('fx-rgb-split');
                 break;
 
             case 2: // STAGE 3: Deep Fry + Shake (Intense)
                 // Remove previous effect if you want to replace, or keep it to stack them
                 // $screen.removeClass('fx-rgb-split'); 
-                $screen.addClass('fx-deep-fry');
-                this.shakeScreen($screen);
+                screenEl.classList.add('fx-deep-fry');
+                this.shakeScreen(screenEl);
                 this.sounds.almost.play();
                 break;
 
             case 3: // STAGE 4: Root Mode (Transformation Complete)
                 // Clear the chaotic effects for the "Power Mode" look
-                $screen.removeClass('fx-rgb-split fx-deep-fry');
+                screenEl.classList.remove('fx-rgb-split', 'fx-deep-fry');
                 
                 // Optional: Stop the shake if you want Root to feel stable/powerful
                 if (this.shakeInterval) clearInterval(this.shakeInterval);
-                $screen.css({ top: 0, left: 0, position: 'relative' }); // Reset position
+                DOM.style(screenEl, { top: 0, left: 0, position: 'relative' }); // Reset position
 
                 // Apply Root styling
-                $screen.css("background", "url(over9000.png) center no-repeat");
+                screenEl.style.background = "url(over9000.png) center no-repeat";
                 
                 if (typeof User !== 'undefined') User = "root";
                 Terminal.config.prompt = 'root@enderconsole:/root$ ';
@@ -12977,7 +13558,7 @@ const KonamiManager = {
                 
             case 4: // STAGE 5: Signal Corruption (Chaos Mode)
                 // Re-apply chaos on top of Root
-                $screen.addClass('fx-signal-corruption');
+                screenEl.classList.add('fx-signal-corruption');
                 Terminal.print('God mode activated. Physics engines disabled.');
                 break;
         }
@@ -12992,12 +13573,16 @@ const KonamiManager = {
     }
 };
 
-$(document).ready(function () {
+document.addEventListener('DOMContentLoaded', function () {
     // --- EVENT LISTENERS ---
 
     // Handle binary commands (Green)
-    $(document).on('click', '.click-command', function () {
-        let cmd = $(this).data('cmd');
+    // jQuery delegated binding replaced with a closest() test, so the
+    // handler still works for elements printed after page load.
+    document.addEventListener('click', function (e) {
+        let el = e.target.closest && e.target.closest('.click-command');
+        if (!el) return;
+        let cmd = el.dataset.cmd;
         if (cmd) {
             if (typeof TerminalShell.activePager === 'function') {
                 TerminalShell.activePager();
@@ -13007,8 +13592,10 @@ $(document).ready(function () {
     });
 
     // Handle web links (Cyan)
-    $(document).on('click', '.click-link', function () {
-        let url = $(this).data('url');
+    document.addEventListener('click', function (e) {
+        let el = e.target.closest && e.target.closest('.click-link');
+        if (!el) return;
+        let url = el.dataset.url;
         if (url) {
             window.open(url, '_blank');
         }
@@ -13029,14 +13616,14 @@ $(document).ready(function () {
         Terminal.promptActive = true;
     }
 
-    $('#screen').bind('cli-load', function (e) {
+    DOM.qs('#screen').addEventListener('cli-load', function (e) {
         playBootSequence(Terminal, function () {
             xkcd.get(null, function (data) {
                 if (data) {
                     xkcd.latest = data;
-                    $('#screen').one('cli-ready', function (e) {
+                    DOM.qs('#screen').addEventListener('cli-ready', function (e) {
                         Terminal.runCommand('cat welcome.txt');
-                    });
+                    }, { once: true });
 
                     if (localStorage.last !== undefined) {
                         xkcd.last = { num: parseInt(localStorage.last) };
@@ -13053,8 +13640,9 @@ $(document).ready(function () {
     });
 
     // --- KONAMI LISTENER ---
-    // Now calls the encapsulated manager
-    $(document).konami(function () {
+    // Now calls the encapsulated manager. Konami is the vanilla
+    // replacement defined in cli.js; the jQuery plugin is gone.
+    Konami.listen(function () {
         KonamiManager.activate();
     });
 });

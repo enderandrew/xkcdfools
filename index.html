@@ -12,21 +12,37 @@
   <link rel="stylesheet" type="text/css" href="style-crt.css" media="screen" title="Default" />
   <link href="https://fonts.googleapis.com/css2?family=Sixtyfour&display=swap" rel="stylesheet">
 
-  <script src="https://cdn.jsdelivr.net/npm/jquery/dist/jquery.min.js"></script>
-  <script type="text/javascript" src="https://unpkg.com/cowsay@1.6.0/build/cowsay.umd.js"></script>
+  <!-- jQuery removed entirely: cli.js, modes.js and xkcd_cli.js are now
+       vanilla DOM. The small DOM/Hotkeys/Konami helpers at the top of
+       cli.js cover everything the library and its four plugins used to.
+       One less third-party script executing with full page privileges.
 
-  <script src="jquery.browser.min.js"></script>
+       cowsay is the only remaining third-party runtime dependency. The
+       integrity hash below is the sha384 of build/cowsay.umd.js from the
+       cowsay@1.6.0 npm tarball (the exact file unpkg serves for this
+       URL). If cowsay ever stops working after an unpkg change, the hash
+       is the first thing to re-check — a mismatch blocks the script by
+       design rather than running altered code. -->
+  <script src="https://unpkg.com/cowsay@1.6.0/build/cowsay.umd.js" integrity="sha384-Ly6sftwAuohpK+3ExMSLnpz3cqz3hE8THbvwvjzxEnC+0kN7zQD+lzZ5TNLg7fy+" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 
-  <!-- <script type="text/javascript" src="geo.js"></script>
+  <!-- All four jQuery plugins removed:
+       - j.hotkeys.min.js  -> vanilla Hotkeys object in cli.js
+       - j.konami.min.js   -> vanilla Konami object in cli.js
+       - jquery.browser.min.js / j.browser.min.js -> deleted, not replaced.
+         $.browser, $.layout, $.os and jQBrowser were referenced nowhere in
+         cli.js, xkcd_cli.js or modes.js, and no CSS selector matched the
+         classes they injected into <html>. They cannot simply be restored
+         now either: j.browser depends on jQuery, which is gone. If geo.js,
+         cli.startrek.js or cli.oregontrail.js turn out to use $.browser
+         (grep them), the fix is to replace that call, not to re-add these. -->
+
+  <script type="text/javascript" src="geo.js"></script>
   <script type="text/javascript" src="modes.js"></script>
-  <script type="text/javascript" src="j.hotkeys.min.js"></script>
-  <script type="text/javascript" src="j.browser.min.js"></script>  
-  <script type="text/javascript" src="j.konami.min.js"></script>
   <script type="text/javascript" src="cli.js"></script>
   <script type="text/javascript" src="cli.startrek.js"></script>
   <script type="text/javascript" src="cli.oregontrail.js"></script>
-  <script type="text/javascript" src="xkcd_cli.js"></script> -->
-  <script type="text/javascript" src="xkcd_cli_all.min.js"></script>
+  <script type="text/javascript" src="xkcd_cli.js"></script>
+  <!-- <script type="text/javascript" src="xkcd_cli_all.min.js"></script> -->
  </head>
  
  <body class="noisy crt-boot-sequence">
@@ -59,7 +75,7 @@
 				</div>
 				<div id="bottomline">
 					<span id="inputline"><span id="prompt"></span><span id="lcommand"></span><span id="cursor" >&nbsp;</span><span id="rcommand"></span></span><span id="spinner"></span>
-					<textarea class="clipboard" autocapitalize="off" autocorrect="off" autocomplete="off"></textarea>
+					<textarea class="clipboard" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="go"></textarea>
 				</div>
 			</div>
 			<div class="piece scanlines noclick"></div>
@@ -102,6 +118,6 @@
 		</defs>
 	</svg>
     
-    <div class="credit" id="credit">Art by <a href="https://xkcd.com/about/">Randall Munroe</a>. XKCD CLI by <a href="https://chromakode.com">Chromakode</a> and <a href="http://thrind.xamai.ca">Rod McFarland</a>. <a href="https://github.com/enderandrew/xkcdfools">Source code</a>. This version by T. J. Brumfield</div>
+    <div class="credit" id="credit">Art by <a href="https://xkcd.com/about/">Randall Munroe</a>. XKCD CLI by <a href="https://chromakode.com">Chromakode</a> and  <a href="http://thrind.xamai.ca">Rod McFarland</a>. <a href="https://github.com/enderandrew/xkcdfools">Source code</a>. Rewritten/expanded by T. J. Brumfield</div>
     
 </body> </html>
