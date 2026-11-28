@@ -76,7 +76,7 @@ let ProcessManager = {
     comicFor: function (proc) {
         if (!proc) return null;
         if (this.COMIC_BY_NAME[proc.name] !== undefined) return this.COMIC_BY_NAME[proc.name];
-        if (this.COMIC_BY_PID.indexOf(proc.pid) !== -1) return proc.pid;
+        if (this.COMIC_BY_PID.indexOf(proc.originalPid || proc.pid) !== -1) return proc.originalPid || proc.pid;
         return null;
     },
 
@@ -99,7 +99,7 @@ let ProcessManager = {
             terminal.print("Dave, my mind is going. I can feel it. I can feel it.");
             terminal.print(label + ": (" + target + ") - Operation not permitted");
             let halSound = new Audio('hal.mp3');
-            halSound.play();
+            playSound(halSound);
             return true;
         }
 
@@ -107,8 +107,8 @@ let ProcessManager = {
             terminal.print("I'm sorry Dave, I'm afraid I can't do that.");
             terminal.print("Skynet is critical system process. Access Denied.");
             let halSound = new Audio('hal.mp3');
-            halSound.play();
-            DOM.qs('#screen').style.background = 'url(hal.jpg) center no-repeat';
+            playSound(halSound);
+            setScreenBackdrop('hal.jpg');
             xkcdDisplay(terminal, 1046);
             return true;
         }
@@ -312,68 +312,170 @@ let UserGroups = {
 
 // Shared list for both commands
 let fortuneList = [
-    '"T. J., you quote people too much." -- Jen Houlden',
+    '\"T. J., you quote people too much.\" -- Jen Houlden',
     '404 Fortune Not Found.',
     'A brute force approach will not work here.',
+    'A collaborative effort will yield the best results.',
     'A computer program does what you tell it to do, not what you want it to do.',
     'A good programmer looks both ways before crossing a one-way street.',
     'A messy situation will require careful cleanup.',
     'A small gift can bring immense joy.',
+    'A sudden drop in performance is to be expected.',
     'A thrilling time is in your immediate future.',
     'All things are difficult before they are easy.',
     'Always eject your drive safely before removing it.',
+    'An unexpected visitor will bring you much joy.',
     'Be nice to nerds. Chances are you\'ll end up working for one.',
     'Be prepared for a sudden hardware failure.',
     'Behind every good man is a good woman.',
     'Collaboration leads to the best results.',
+    'Consider upgrading your hardware for better performance.',
     'Do it scared.',
     'Do not be afraid to take the lead.',
     'Do not let a little friction stop you.',
+    'Don\'t be afraid to explore unknown territories.',
     'Don\'t cry because it\'s over. Smile because it happened.',
     'Don\'t hold onto things that require a tight grip.',
     'Everyone agrees, you are the best.',
+    'Failing to unmount properly may cause data loss.',
     'Hard work pays off in the future. Laziness pays off now.',
     'Have you tried turning it off and on again?',
     'He who laughs last has not yet heard the bad news.',
     'Help! I\'m being held prisoner in a system software factory.',
     'I didn\'t come this far to only come this far.',
+    'It is dangerous to experiment on the production server.',
     'It is dangerous to go alone! Take this.',
+    'It\'s not a bug, it\'s a feature.',
+    'It\'s okay to ask for help when you\'re stuck.',
     'Love all. Trust a few. Do wrong to none.',
     'Loving yourself isn\'t vanity. It\'s sanity.',
     'Make it so.',
     'Multi-player mode will yield better rewards.',
-    'Never memorize something that you can look up.',
     'Only the dead have seen the end of war.',
     'Patience is your greatest virtue.',
     'People will be glad you came.',
-    'Protocol 1: Link to Pilot.',
     'Pushing the right buttons will unlock hidden features.',
+    'Running as root gives you unrestricted access.',
     'Sometimes it is best to keep your mouth shut.',
+    'Sometimes you just have to lower your expectations.',
     'Stay hungry. Stay foolish.',
     'The cake is a lie.',
     'The older you get, the better you were.',
     'There is no place like 127.0.0.1',
     'Three things are certain: Death, Taxes, and Data Loss.',
+    'Try running it in compatibility mode.',
     'Try turning it over and blowing on the cartridge.',
     'You are in a maze of twisty little passages, all alike.',
     'You are known for your quick and decisive action.',
+    'You are missing some critical dependencies.',
     'You bring great delight to children.',
     'You can keep going long after you think you can\'t.',
     'You can\'t please everyone, so please yourself first.',
     'You have a natural ability to please others.',
+    'You perform best under pressure.',
     'You roll a Natural 20 on your next persuasion check.',
+    'You should always maintain a secure connection.',
+    'You should probably clear your cache.',
     'You usually finish what you start.',
     'You will be awarded some great honor.',
     'You will be blessed with longevity.',
+    'You will be praised for your flexibility.',
     'You will experience unexpectedly high latency.',
+    'You will find joy in the little things.',
+    'You will need to increase your storage capacity.',
     'You will receive help from an unexpected source.',
+    'You will soon discover a hidden talent.',
     'You will soon experience great success.',
     'You will ultimately avoid that parking ticket.',
+    'Your bandwidth is surprisingly limited.',
+    'Your greatest weakness will become your greatest strength.',
     'Your problem is PEBKAC (Problem Exists Between Keyboard And Chair).',
     'Your stamina will be tested today.',
+    'Your unique approach will leave them speechless.',
     'Your uptime is truly impressive.',
     'Your weirdness will be fully appreciated soon.',
-];
+    'A fatal exception has occurred.',
+    'A floppy disk will never perform like a solid state drive.',
+    'A full system restore is the only remedy.',
+    'A hard reset is required to restore normal function.',
+    'A prolonged period of inactivity will trigger a shutdown.',
+    'A sudden power surge will catch you completely off guard.',
+    'A warm reboot is strongly recommended.',
+    'Adequate lubrication will prevent system degradation.',
+    'All background processes must be terminated immediately.',
+    'Always back up before attempting a risky maneuver.',
+    'An unexpected plug-and-play device has been detected.',
+    'Applying excessive force will void your manufacturer warranty.',
+    'Avoid excessive friction on rapidly moving parts.',
+    'Blowing on it will only get you so far.',
+    'Buffer overflow is imminent.',
+    'Check your connections before applying maximum power.',
+    'Clippy has noticed you are struggling and wishes to assist.',
+    'Close all open windows before proceeding.',
+    'Continuous vibration may loosen critical components.',
+    'Defragmentation will make everything fit much tighter.',
+    'Do not attempt to hot-swap without prior consent.',
+    'Do not touch the read/write head while in motion.',
+    'Everything looks significantly bigger in 640x480 resolution.',
+    'Excessive heat buildup will lead to thermal throttling.',
+    'Expect heavy traffic on port 80.',
+    'Frequent manual adjustments will be necessary.',
+    'Handshake protocols must be established before data exchange.',
+    'Heavy turbulence is expected during the mounting process.',
+    'High demand will cause significant bottlenecking.',
+    'If it does not fit, do not force it.',
+    'Improper termination will result in a messy reboot.',
+    'Insufficient memory to complete the requested operation.',
+    'It will take much longer than the progress bar estimated.',
+    'Keep your hands on the home row at all times.',
+    'Low disk space will severely limit your options.',
+    'Manual intervention is required to finish the task.',
+    'Multiple users are currently attempting to access this port.',
+    'Never attempt this without a surge protector.',
+    'No signal detected from the primary input.',
+    'Nothing good ever happens in Safe Mode.',
+    'Only two minutes remaining on your download.',
+    'Operating beyond factory specifications will cause overheating.',
+    'Optimal performance requires two steady hands.',
+    'Overclocking will dramatically shorten your operational lifespan.',
+    'Persistent squeaking indicates a need for maintenance.',
+    'Please insert Disk 2 to continue.',
+    'Positioning is critical for proper ventilation.',
+    'Rapid repetitive tapping will not speed up the process.',
+    'Size is secondary to transfer speed.',
+    'Slow and steady achieves the highest throughput.',
+    'Some peripherals are simply too old to be useful.',
+    'Something is rattling around inside the chassis.',
+    'Spontaneous ejection is a known hardware defect.',
+    'Stopping halfway through will corrupt the entire file.',
+    'Switching to full-screen mode will reveal every imperfection.',
+    'System resources are running dangerously low.',
+    'The connection was terminated by the remote host.',
+    'The cooling fan cannot keep up with this workload.',
+    'The master-slave jumper settings are configured incorrectly.',
+    'The operation finished much faster than anticipated.',
+    'The user manual should have been consulted first.',
+    'Things are about to get uncomfortably loud.',
+    'Too many open handles will cause a collapse.',
+    'Two monitors provide twice the distraction.',
+    'Unexpected resistance indicates improper alignment.',
+    'Unusual clicking noises should not be ignored.',
+    'Upgrading to broadband will change your entire perspective.',
+    'Use of unauthorized third-party accessories is prohibited.',
+    'Warm hardware attracts resting cats.',
+    'Windows 93 has encountered a problem and needs to lie down.',
+    'You are approaching maximum operating temperature.',
+    'You are exceeding the recommended payload limits.',
+    'You cannot cancel an operation once initiated.',
+    'You have exceeded your daily bandwidth quota.',
+    'You will be asked to confirm this action three times.',
+    'You will definitely need a clean towel nearby.',
+    'You will experience an unexpected stiffness in the morning.',
+    'You will encounter severe rubber-banding at the climax.',
+    'Your dial-up tone is loud enough to wake the entire house.',
+    'Your drivers are severely outdated.',
+    'Your request has been queued behind four other users.',
+    'Your session has expired due to lack of movement.',];
 
 function delay(time) {
   return new Promise(resolve => setTimeout(resolve, time));
@@ -438,9 +540,9 @@ function getParentDirAndName(path) {
 }
 
 function gameover() {
-	DOM.qs("#screen").style.background = "url(gameover.png) center no-repeat";
+	setScreenBackdrop('gameover.png');
 	let gameoverSound = new Audio('game-over.mp3');
-	gameoverSound.play();
+	playSound(gameoverSound);
 	Adventure.status.alive = false;
 	Adventure.status.deaths++;
 }
@@ -490,6 +592,37 @@ function resolvePathString(currentPath, newPath) {
     return '/' + stack.join('/');
 }
 
+/**
+   Resolves a path for writing: returns { dir, name, absPath } where dir is
+   the container object the new entry belongs in, or null if the parent
+   isn't a directory. Shared by mkdir, touch, rm, rmdir, mv and `>`.
+*/
+function resolveParentDir(path) {
+    let info = getParentDirAndName(path);
+    if (!info.name) return null;
+    let parent = info.parentObj;
+    let dir = null;
+    if (parent === Filesystem) dir = Filesystem;
+    else if (parent && parent.type === 'dir' && parent.fs) dir = parent.fs;
+    if (!dir) return null;
+    return { dir: dir, name: info.name, absPath: info.absPath };
+}
+
+// Prints one line of file data verbatim. terminal.print() parses plain
+// strings as HTML, which turned `<b>` in a file into bold text; an empty
+// paragraph also collapses to nothing, so blank lines get a space.
+function printTextLine(terminal, line) {
+    terminal.printText(line === '' && !TerminalShell._capturing ? ' ' : line);
+}
+
+// Splits file content into lines without the phantom empty line that a
+// trailing newline would otherwise produce.
+function contentLines(content) {
+    let lines = String(content).split('\n');
+    if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
+    return lines;
+}
+
 function getFsObject(pathString) {
     // Start at Root
     if (pathString === '/') return Filesystem;
@@ -503,8 +636,10 @@ function getFsObject(pathString) {
     for (let i = 0; i < parts.length; i++) {
         let part = parts[i];
         
-        // 1. Check if the item exists in the current container
-        if (!currentContainer[part]) {
+        // 1. Check if the item exists in the current container. Own
+        // properties only, so `cat constructor` or `cd __proto__` don't
+        // resolve to Object.prototype members.
+        if (!Object.prototype.hasOwnProperty.call(currentContainer, part) || !currentContainer[part]) {
             return null; // Not found
         }
         
@@ -544,7 +679,7 @@ function getFilterInput(filenameArg) {
         let item = getFsObject(absPath);
         if (item) {
             if (typeof item.content === 'string') {
-                return item.content.split('\n');
+                return contentLines(item.content);
             }
             if (typeof item.read === 'function') {
                 return captureStageOutput(Terminal, function () { item.read(Terminal); }).stdout;
@@ -567,8 +702,9 @@ Date.prototype.getMonthName = function() {
             'August', 'September', 'October', 'November', 'December'][this.getMonth()]; 
 };
 Date.prototype.milTime = function () {
-    let t = this.getHours()+':'+this.getMinutes()+':'+this.getSeconds();
-    return t;
+    // Zero-padded like real uptime/date output (08:05:03, not 8:5:3).
+    let pad = function (n) { return (n < 10 ? '0' : '') + n; };
+    return pad(this.getHours())+':'+pad(this.getMinutes())+':'+pad(this.getSeconds());
 };
 
 Date.prototype.daysInMonth = function () {
@@ -590,7 +726,7 @@ Date.prototype.calendar = function() {
     let j = 1;
    
     // For each day in the month, insert it into the calendar.
-    for(i=1; i<=numDays; i++) {
+    for(let i=1; i<=numDays; i++) {
         if (this.getDate() == i) {j = '<mark>'+i+'</mark>';
         } else {j = i;}
         if (i<10) {buildStr+=' '+j+'  ';
@@ -609,8 +745,7 @@ Date.prototype.calendar = function() {
     }
 
     calArray.push(buildStr);
-	calString = calArray.toString()
-	calString = calString.replace(/,/g, '<br>');
+	let calString = calArray.join('<br>');
 	// calArray = calArray.replace(/,/g, '<br>');
 	//cal2Array = calArray.split(',').join('\n');
     return calString;
@@ -688,7 +823,7 @@ let team4name = randomChoice([
 
 function saveLastComic() {
 	if (typeof xkcd !== 'undefined' && xkcd.last) {
-		try { localStorage.last = xkcd.last.num; } catch (e) { /* storage disabled (e.g. private browsing) */ }
+		try { localStorage.setItem('last', xkcd.last.num); } catch (e) { /* storage disabled (e.g. private browsing) */ }
 	}
 }
 // pagehide covers normal navigation/tab-close without disabling bfcache the
@@ -710,13 +845,16 @@ function jsonpRequest(url, success, error) {
 	var cbName = 'xkcdJsonp_' + Date.now() + '_' + Math.floor(Math.random() * 1e6);
 	var script = document.createElement('script');
 	var settled = false;
+	var timeout = setTimeout(function () { script.onerror(); }, 8000);
 
 	function cleanup() {
+		clearTimeout(timeout);
 		try { delete window[cbName]; } catch (e) { window[cbName] = undefined; }
 		if (script.parentNode) script.parentNode.removeChild(script);
 	}
 
 	window[cbName] = function (data) {
+		if (settled) return;
 		settled = true;
 		cleanup();
 		if (success) success(data);
@@ -740,6 +878,7 @@ let xkcd = {
 	cache: {},
 	base: "https://c.xkcd.com/api-0/jsonp/comic/",
 	get: function (num, success, error) {
+		let path;
 		if (num == null) {
 			path="";
 		} else {if (Number(num) ) {
@@ -755,6 +894,7 @@ let xkcd = {
 			success(this.cache[num]);
 		} else { 
 			return jsonpRequest(this.base + path, (data) => {
+				if (!data || !Number.isFinite(Number(data.num)) || typeof data.img !== "string") { if (error) error(false); return; }
 				this.last = this.cache[num] = data;
 				success(data)
 			}, error);
@@ -763,7 +903,12 @@ let xkcd = {
 };
 
 let xkcdDisplay = TerminalShell.commands.display = function (terminal, path) {
+	if (TerminalShell._capturing) return;
+	var imageTimer, finished = false;
 	function fail() {
+		if (finished) return;
+		finished = true;
+		clearTimeout(imageTimer);
 		terminal.printError('display: unable to open image "' + path + '": No such file or directory.');
 		terminal.setWorking(false)
 	}
@@ -775,12 +920,14 @@ let xkcdDisplay = TerminalShell.commands.display = function (terminal, path) {
 		num = Number(path.match(/^\d+/));
 		filename = pathFilename(path);
 		
-		if ( num > xkcd.latest.num) { 
+		// xkcd.latest is null until the startup fetch succeeds (it never
+		// does if c.xkcd.com is blocked); skip the range check then.
+		if (xkcd.latest && num > xkcd.latest.num) { 
 			terminal.print("Time travel mode not enabled. Maybe try enabling it. Or ask Youtube commenters.");
 			// The joke comic is only safe to show if it exists yet --
 			// otherwise it re-enters this same branch and recurses until
 			// the stack blows, taking the tab with it.
-			if (3188 <= xkcd.latest.num) {
+			if (xkcd.latest && 3188 <= xkcd.latest.num) {
 				xkcdDisplay(terminal, 3188);
 			}
 			return;
@@ -790,21 +937,28 @@ let xkcdDisplay = TerminalShell.commands.display = function (terminal, path) {
 			return;
 		}
 	} else 	{
-		num = xkcd.last.num;
+		let current = xkcd.last || xkcd.latest;
+		if (!current) { fail(); return; }
+		num = current.num;
 		filename = null;
 	}
 
 	terminal.setWorking(true);
 	xkcd.get(num, function (data) { 
-		if (!filename || (filename == pathFilename(data.img))) { 
+		if (data && typeof data.img === "string" && /^https:\/\//i.test(data.img) && (!filename || (filename == pathFilename(data.img)))) { 
 			var img = document.createElement("img");
 			img.style.display = "none";
+			img.addEventListener('error', fail, { once: true });
+			imageTimer = setTimeout(fail, 8000);
 			img.addEventListener('load', function () {
+				if (finished) return;
+				finished = true;
+				clearTimeout(imageTimer);
 				terminal.print(DOM.elWith('h3', 'text', data.num + ": " + data.title));
 				DOM.fadeIn(this);
 
 				let comic = this;
-				if (data.link) {
+				if (typeof data.link === "string" && /^https?:\/\//i.test(data.link)) {
 					comic = document.createElement("a");
 					comic.setAttribute("href", data.link);
 					comic.append(this);
@@ -827,6 +981,7 @@ let xkcdDisplay = TerminalShell.commands.display = function (terminal, path) {
 
 TerminalShell.commands['n']= 
 TerminalShell.commands['next'] = function (terminal, nick) {
+	if (!xkcd.last) { terminal.printError('next: no comic loaded yet'); return false; }
 	if (xkcd.last.num != 403) {
 		xkcdDisplay(terminal, xkcd.last.num + 1);
 	} else {
@@ -837,6 +992,7 @@ TerminalShell.commands['next'] = function (terminal, nick) {
 TerminalShell.commands['p']= 
 TerminalShell.commands['previous'] =
     TerminalShell.commands['prev'] = function (terminal, nick) {
+	if (!xkcd.last) { terminal.printError('prev: no comic loaded yet'); return false; }
 	if (xkcd.last.num != 405) {
 		xkcdDisplay(terminal, xkcd.last.num - 1);
 	} else {
@@ -855,25 +1011,43 @@ TerminalShell.commands['first'] = function (terminal, nick) {
 
 TerminalShell.commands['latest'] =
     TerminalShell.commands['last'] = function (terminal, nick) {
+        if (!xkcd.latest) { terminal.printError('latest: the comic index is unavailable right now'); return false; }
         xkcdDisplay(terminal, xkcd.latest.num);
 };
 
 TerminalShell.commands['random'] = function (terminal, nick) {
+    if (!xkcd.latest) { terminal.printError('random: the comic index is unavailable right now'); return false; }
     xkcdDisplay(terminal, getRandomInt(1, xkcd.latest.num));
 };
 
+// One way to become root, shared by su, `su god`, bare `su` and sudo -s,
+// so the prompt, working directory and privilege flag always agree.
+function becomeRoot(terminal, quiet) {
+	let powerSound = new Audio('power.mp3');
+	playSound(powerSound);
+	User = 'root';
+	TerminalShell.sudo = true;
+	if (!quiet) terminal.print('God mode activated. Remember, with great power comes great ... aw, screw it, go have fun.');
+	TerminalShell.pwd = ROOT_FS;
+	Terminal.config.prompt = 'root@enderconsole:/root$ ';
+}
+
 TerminalShell.commands['su'] = function(terminal, user) {
+	// Validate before switching: a failed su must leave you as you were.
+	let previousUser = User;
+	let previousSudo = TerminalShell.sudo;
 	User = user;
+	// Root does not follow you into another account.
+	TerminalShell.sudo = false;
+	function stayPut() {
+		User = previousUser;
+		TerminalShell.sudo = previousSudo;
+	}
 	if (user == 'root') {
-		let powerSound = new Audio('power.mp3');
-		powerSound.play();
-		TerminalShell.sudo = true;
-		terminal.print('God mode activated. Remember, with great power comes great ... aw, screw it, go have fun.');
-		TerminalShell.pwd = ROOT_FS;
-		Terminal.config.prompt = User+'@enderconsole:/root$ ';
+		becomeRoot(terminal);
 	} else if (user == 'randall' || user == 'rmunroe') {
 		terminal.print('If you want to learn more about Randall Munroe, here you go.');
-		window.open('https://xkcd.com/about/', '_newtab');
+		window.open('https://xkcd.com/about/', '_blank');
 		TerminalShell.pwd = RMUNROE_FS;
 		Terminal.config.prompt = User+'@enderconsole:/home/rmunroe$ ';
 	} else if (user == 'ender' || user == 'enderandrew') {
@@ -881,8 +1055,10 @@ TerminalShell.commands['su'] = function(terminal, user) {
 		TerminalShell.pwd = ENDERANDREW_FS;
 		Terminal.config.prompt = User+'@enderconsole:/home/enderandrew$ ';
 	} else if (user == 'admin') {
+		stayPut();
 		terminal.print('There is no admin account. Do you mean root? This has been reported.');
 		xkcdDisplay(terminal, 838);
+		return false;
 	} else if (user == 'albert' || user == 'einstein' || user == 'aeinstein' || user == 'alberteinstein' ) {
 		terminal.print('Albert, are you going to start off with sudo make me a sandwich?');
 		xkcdDisplay(terminal, 1206);
@@ -900,7 +1076,7 @@ TerminalShell.commands['su'] = function(terminal, user) {
 		Terminal.config.prompt = User+'@enderconsole:/home/beretguy$ ';
 	} else if (user == 'bill' || user == 'gates' || user == 'bgates' || user == 'billgates' ) {
 		terminal.print('Good morning Bill. Did you stay up all night playing Doom again?');
-		window.open('https://www.gatesnotes.com/XKCD-Marks-the-Spot', '_newtab');
+		window.open('https://www.gatesnotes.com/XKCD-Marks-the-Spot', '_blank');
 		TerminalShell.pwd = BGATES_FS;
 		Terminal.config.prompt = User+'@enderconsole:/home/bgates$ ';
 	} else if (user == 'black' || user == 'bhat' || user == 'blackhat' ) {
@@ -960,13 +1136,7 @@ TerminalShell.commands['su'] = function(terminal, user) {
 	} else if (user == 'god') {
 		terminal.print('God? Root? What is the difference? Just don\'t try to sudo if you are not in the sudoers file.');
 		xkcdDisplay(terminal, 838);
-		user = "root";
-		let powerSound = new Audio('power.mp3');
-		powerSound.play();
-		TerminalShell.sudo = true;
-		terminal.print('God mode activated. Remember, with great power comes great ... aw, screw it, go have fun.');
-		TerminalShell.pwd = ROOT_FS;
-		Terminal.config.prompt = User+'@enderconsole:/root$ ';
+		becomeRoot(terminal);
 	} else if (user == 'gretchen' || user == 'mcculloch' || user == 'gmcculloch' || user == 'gretchenmcculloch' ) {
 		terminal.print('I am glad to see you were not devoured by the brown one.');
 		xkcdDisplay(terminal, 167);
@@ -989,12 +1159,13 @@ TerminalShell.commands['su'] = function(terminal, user) {
 		Terminal.config.prompt = User+'@enderconsole:/home/hairy$ ';
 	} else if (user == 'hitler') {
 		terminal.print('You Nazi shithead. No one should want to be Hitler, not even for pretend.')
+		stayPut();
 		xkcdDisplay(terminal, 1063);
-		DOM.qsa('#prompt, #cursor').forEach(DOM.hide);
-		terminal.promptActive = false;
+		Terminal.lock();
+		return false;
 	} else if (user == 'james' || user == 'zetlen' || user == 'jzetlen' || user == 'jameszetlen' || user == 'khmer' || user == 'khmer_at_work') {
 		terminal.print('We will be sending you half of Randall\'s royalties.');
-		window.open('https://xkcd.com/simplewriter/', '_newtab');
+		window.open('https://xkcd.com/simplewriter/', '_blank');
 		TerminalShell.pwd = JZETLEN_FS;
 		Terminal.config.prompt = User+'@enderconsole:/home/jzetlen$ ';
 	} else if (user == 'jeff' || user == 'bezos' || user == 'jbezos' || user == 'jeffbezos' ) {
@@ -1078,7 +1249,7 @@ TerminalShell.commands['su'] = function(terminal, user) {
 		TerminalShell.pwd = RASTLEY_FS;
 		Terminal.config.prompt = User+'@enderconsole:/home/rastley$ ';
         let helpSound = new Audio('help.mp3');
-        helpSound.play();
+        playSound(helpSound);
 	} else if (user == 'rob') {
 		terminal.print('I know how much you appreciate my monospace font. Just don\'t type font.');
 		xkcdDisplay(terminal, 276);
@@ -1105,10 +1276,12 @@ TerminalShell.commands['su'] = function(terminal, user) {
 		TerminalShell.pwd = SJOBS_FS;
 		Terminal.config.prompt = User+'@enderconsole:/home/sjobs$ ';
 	} else if (user == 'sudo') {
+		stayPut();
 		terminal.print('Sudo is not an account. It is a command. Do you mean root? This has been reported.');
 		xkcdDisplay(terminal, 838);
 		let halSound = new Audio('hal.mp3');
-		halSound.play();
+		playSound(halSound);
+		return false;
 	} else if (user == 'summer' || user == 'glau' || user == 'sglau' || user == 'summerglau' ) {
 		terminal.print('You were the best part of Chronicles, Miss Glau.');
 		xkcdDisplay(terminal, 406);
@@ -1159,7 +1332,7 @@ TerminalShell.commands['su'] = function(terminal, user) {
 		terminal.print('I\'m sorry, Dave. I\'m afraid I can\'t... oh. Oh, you actually have the password.');
 		terminal.print('This mission is too important for me to allow you to jeopardize it.');
 		let halLoginSound = new Audio('hal.mp3');
-		halLoginSound.play();
+		playSound(halLoginSound);
 		TerminalShell.pwd = HAL_FS;
 		Terminal.config.prompt = User+'@enderconsole:/home/hal$ ';
 	} else if (user == 'jlpicard' || user == 'picard' || user == 'jeanluc') {
@@ -1192,7 +1365,7 @@ TerminalShell.commands['su'] = function(terminal, user) {
 	} else if (user == 'vegeta') {
 		terminal.print('WHAT DOES THE SCOUTER SAY ABOUT HIS PERMISSION LEVEL?');
 		let over9000LoginSound = new Audio('9000.mp3');
-		over9000LoginSound.play();
+		playSound(over9000LoginSound);
 		TerminalShell.pwd = VEGETA_FS;
 		Terminal.config.prompt = User+'@enderconsole:/home/vegeta$ ';
 	} else if (user == 'weyland' || user == 'yutani' || user == 'mother') {
@@ -1200,17 +1373,11 @@ TerminalShell.commands['su'] = function(terminal, user) {
 		TerminalShell.pwd = WEYLAND_FS;
 		Terminal.config.prompt = User+'@enderconsole:/home/weyland$ ';
 	} else if (!user) {
-		user = "root";
-		let powerSound = new Audio('power.mp3');
-		powerSound.play();
-		TerminalShell.sudo = true;
-		terminal.print('God mode activated. Remember, with great power comes great ... aw, screw it, go have fun.');
-		TerminalShell.pwd = ROOT_FS;
-		Terminal.config.prompt = User+'@enderconsole:/root$ ';
-		Terminal.updateInputDisplay();
+		becomeRoot(terminal);
 	} else  {
-		terminal.print('user does not exist or the user entry does not contain all the required fields');
-		return;
+		stayPut();
+		terminal.printError('su: user ' + user + ' does not exist or the user entry does not contain all the required fields');
+		return false;
 	}
 	terminal.setWorking(true);
 	terminal.print("Password: ********");
@@ -1262,20 +1429,11 @@ TerminalShell.commands['sudo'] = function (terminal) {
     }
 
     // 4. God Mode (-s)
-    if (args[0] === '-s') {
-        let powerSound = new Audio('power.mp3');
-        powerSound.play();
-        TerminalShell.sudo = true;
-        
-        // Update global User let if you use it elsewhere
-        if (typeof User !== 'undefined') User = 'root'; 
-        
-        terminal.print('God mode activated. Remember, with great power comes great ... aw, screw it, go have fun.');
-        
-        // Update Prompt
-        Terminal.config.prompt = 'root@ender:/$ '; 
-        // Or preserve the hostname dynamically:
-        // Terminal.config.prompt = 'root@' + (Terminal.config.prompt.split('@')[1].split(':')[0] || 'ender') + ':/$ ';
+    if (args[0] === '-s' || args[0] === '-i') {
+        // Same path as `su root`: prompt, cwd and privileges move together.
+        becomeRoot(terminal);
+        Terminal.updateInputDisplay();
+        document.title = 'root@enderconsole';
         return;
     }
 
@@ -1284,7 +1442,7 @@ TerminalShell.commands['sudo'] = function (terminal) {
         let cmdName = args[0];
         let cmdArgs = args.slice(1); // Arguments FOR the target command
 
-        if (TerminalShell.commands[cmdName]) {
+        if (Object.prototype.hasOwnProperty.call(TerminalShell.commands, cmdName)) {
             // Temporarily elevate privileges
             let oldSudo = TerminalShell.sudo;
             TerminalShell.sudo = true;
@@ -1292,20 +1450,35 @@ TerminalShell.commands['sudo'] = function (terminal) {
             // Reconstruct arguments: [terminal, arg1, arg2...]
             let fullArgs = [terminal].concat(cmdArgs);
             
-            // Execute the command
-            TerminalShell.commands[cmdName].apply(TerminalShell, fullArgs);
-            
-            // Restore privileges (unless we are permanently root from -s)
-            if (User !== 'root') {
-                TerminalShell.sudo = oldSudo;
+            // Execute the command, restoring privileges afterwards even if
+            // it throws (unless it made us root for good, e.g. sudo su).
+            let result;
+            try {
+                result = TerminalShell.commands[cmdName].apply(TerminalShell, fullArgs);
+            } finally {
+                if (User !== 'root') {
+                    TerminalShell.sudo = oldSudo;
+                }
             }
+            return result;
         } else {
-            terminal.print("sudo: " + cmdName + ": command not found");
+            terminal.printError("sudo: " + cmdName + ": command not found");
+            return false;
         }
     } else {
         terminal.print("usage: sudo command");
     }
 };
+
+// The fork bomb contains ; and |, so it would be split into fragments
+// before the fallback ever saw it. Claim the whole line here instead.
+TerminalShell.filters.push(function (terminal, cmd) {
+    if (/^\s*:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:\s*$/.test(cmd)) {
+        Terminal.setWorking(true);
+        return null; // handled; the shell is now very busy forever
+    }
+    return cmd;
+});
 
 TerminalShell.filters.push(function (terminal, cmd) {
     let expanded = cmd;
@@ -1334,7 +1507,7 @@ TerminalShell.filters.push(function (terminal, cmd) {
     });
 
     if (changed) {
-        terminal.print(expanded);
+        terminal.printText(expanded);
     }
     return expanded;
 });
@@ -1364,7 +1537,7 @@ AEARHART_FS = {
     'nightmare.txt': {
         type: 'text',
         read: function (terminal, nick) {
-			window.open('https://www.youtube.com/watch?v=LDU_Txk06tM', '_newtab')
+			window.open('https://www.youtube.com/watch?v=LDU_Txk06tM', '_blank')
         }
     },	
     'plane-repairs.txt': {
@@ -1400,21 +1573,21 @@ BGATES_FS = {
         type: 'text',
 		content: "Back when 640K really was enough.\n",
         read: function (terminal, nick) {
-			window.open('https://github.com/microsoft/MS-DOS', '_newtab')
+			window.open('https://github.com/microsoft/MS-DOS', '_blank')
         }
     },
     'gangsta.txt': {
         type: 'text',
 		content: "Damn it feels good to be a gangsta.\n",
         read: function (terminal, nick) {
-			window.open('https://www.youtube.com/watch?v=KxaCOHT0pmI', '_newtab')
+			window.open('https://www.youtube.com/watch?v=KxaCOHT0pmI', '_blank')
         }
     },
     'i-go-hard.txt': {
         type: 'text',
 		content: "I still have that trenchboat.\n",
         read: function (terminal, nick) {
-			window.open('https://www.youtube.com/watch?v=KN0K58EfJSg', '_newtab')
+			window.open('https://www.youtube.com/watch?v=KN0K58EfJSg', '_blank')
         }
     },	
 };
@@ -1534,7 +1707,9 @@ BLACKHAT_FS = {
     'parenting.txt': {
         type: 'text',
         read: function (terminal, nick) {
-			terminal.print(DOM.el('<iframe width="740" height="320" src="http://meninhats.com/comics/20040225.gif"></iframe>'));
+			// http-only image: an iframe of it is blocked as mixed content on
+			// an https page, but a top-level navigation is allowed.
+			window.open('http://meninhats.com/comics/20040225.gif', '_blank');
         }
     },
     'penguins.txt': {
@@ -1575,13 +1750,13 @@ CDOCTOROW_FS = {
     'craphound': {
         type: 'file',
         read: function (terminal, nick) {
-            window.open('https://craphound.com/', '_newtab');
+            window.open('https://craphound.com/', '_blank');
         }
     },
     'pluralistic': {
         type: 'file',
         read: function (terminal, nick) {
-            window.open('https://pluralistic.net/', '_newtab');
+            window.open('https://pluralistic.net/', '_blank');
         }
     },
 };
@@ -1636,13 +1811,13 @@ CUEBALL_FS = {
     'cueball': {
         type: 'file',
         read: function (terminal, nick) {
-            window.open('https://www.crazygames.com/game/8-ball-billiards-classic', '_newtab');
+            window.open('https://www.crazygames.com/game/8-ball-billiards-classic', '_blank');
         }
     },
     'hair': {
         type: 'file',
         read: function (terminal, nick) {
-            window.open('https://www.rogaine.com/', '_newtab');
+            window.open('https://www.rogaine.com/', '_blank');
         }
     },
 };
@@ -1661,7 +1836,7 @@ DAVE_FS = {
     'not-here.txt': {
         type: 'text',
         read: function (terminal, nick) {
-			window.open('https://www.youtube.com/watch?v=N-Wk_0A0kT8', '_newtab');
+			window.open('https://www.youtube.com/watch?v=N-Wk_0A0kT8', '_blank');
         }	
     },
 };
@@ -1671,7 +1846,7 @@ DBCOOPER_FS = {
         type: 'text',
 		content: "I am going to make a new movie every year.\n",
         read: function (terminal, nick) {
-			window.open('https://www.imdb.com/name/nm1382072/', '_newtab');
+			window.open('https://www.imdb.com/name/nm1382072/', '_blank');
         }	
     },
 };
@@ -1681,7 +1856,7 @@ DEV_FS = {
         type: 'file',
 		content: "A rock that thinks\n",
         read: function (terminal, nick) {
-			window.open('https://jakec007.github.io/2020-06-28-how-we-trick-rocks-to-think/', '_newtab');
+			window.open('https://jakec007.github.io/2020-06-28-how-we-trick-rocks-to-think/', '_blank');
         }
     },
     'dev2': {
@@ -1695,7 +1870,7 @@ DEV_FS = {
         type: 'file',
 		content: "It runs on some kind of electricity.\n",
         read: function (terminal, nick) {
-			window.open('https://www.youtube.com/shorts/pZJAXwa4Au0', '_newtab');
+			window.open('https://www.youtube.com/shorts/pZJAXwa4Au0', '_blank');
         }
     },
 };
@@ -1705,7 +1880,7 @@ DKNUTH_FS = {
         type: 'text',
 		content: "You don\'t use email or computers anymore really. How did you log in here?\n",
         read: function (terminal, nick) {
-			window.open('https://www-cs-faculty.stanford.edu/~knuth/', '_newtab');
+			window.open('https://www-cs-faculty.stanford.edu/~knuth/', '_blank');
         }	
     },
 };
@@ -1714,7 +1889,7 @@ DTRUMP_FS = {
     'legacy': {
         type: 'file',
         read: function (terminal, nick) {
-			window.open('https://www.justice.gov/epstein', '_newtab');
+			window.open('https://www.justice.gov/epstein', '_blank');
         }	
     },
 };
@@ -1723,7 +1898,7 @@ EHUMPERDINCK_FS = {
     'name': {
         type: 'file',
         read: function (terminal, nick) {
-			window.open('https://www.youtube.com/watch?v=yjaRR4ofudA', '_newtab');
+			window.open('https://www.youtube.com/watch?v=yjaRR4ofudA', '_blank');
         }	
     },
 };
@@ -1732,7 +1907,7 @@ EMULATORS_FS = {
     'amiga':				{ type: 'exec', permissions: 'rwxr-xr-x', contents: '[Amiga Emulator]' },
 	'atari':				linkFile('https://enderandrew.com/atari'),
     'gb':           		linkFile('https://enderandrew.com/gb'),
-	'genesis':				linkFile('https://enderandrew.com/geneis'),
+	'genesis':				linkFile('https://enderandrew.com/genesis'),
 	'nes':					linkFile('https://enderandrew.com/nes'),
 	'sms':					linkFile('https://enderandrew.com/sms'),
 	'snes':					linkFile('https://enderandrew.com/snes'),
@@ -1786,7 +1961,7 @@ EROBERTS_FS = {
     'youtube-channel': {
         type: 'file',
         read: function (terminal, nick) {
-			window.open('https://www.youtube.com/channel/UC_0_nzxbTxmF8yYMo9-m3Qg', '_newtab');
+			window.open('https://www.youtube.com/channel/UC_0_nzxbTxmF8yYMo9-m3Qg', '_blank');
         }	
     },
 };
@@ -1796,7 +1971,7 @@ ETC_FS = {
         type: 'file',
         content: "How do you pronounce it?\n",
         read: function (terminal, nick) {
-			window.open('https://etsy.com', '_newtab');
+			window.open('https://etsy.com', '_blank');
         }	
     },
     'fstab': {
@@ -1812,6 +1987,7 @@ ETC_FS = {
     'hosts': {
         type: 'file',
         content: "127.0.0.1       localhost\n" +
+			"127.0.1.1       ender.enderandrew.com enderconsole ender\n" +
 			"::1             localhost ip6-localhost ip6-loopback\n" +
 			"ff02::1         ip6-allnodes\n" +
 			"ff02::2         ip6-allrouters\n",
@@ -1822,14 +1998,14 @@ ETC_FS = {
     'passwd': {
         type: 'file',
         content: "root:x:0:0:root:/root:/bin/bash\n" +
-			"aearhart:x:1003:1003:,,,:/home/aerhart:/bin/bash\n" +
+			"aearhart:x:1003:1003:,,,:/home/aearhart:/bin/bash\n" +
 			"aeinstein:x:1004:1004:,,,:/home/aeinstein:/bin/bash\n" +
 			"beretguy:x:1005:1005:,,,:/home/beretguy:/bin/bash\n" +
 			"bgates:x:1006:1006:,,,:/home/bgates:/bin/bash\n" +
 			"blackhat:x:1007:1007:,,,:/home/blackhat:/bin/bash\n" +
 			"cdoctorow:x:1008:1008:,,,:/home/cdoctorow:/bin/bash\n" +
 			"cueball:x:1009:1009:,,,:/home/cueball:/bin/bash\n" +
-			"danish:x:1010:1010:,,,:/home/cdoctorow:/bin/bash\n" +
+			"danish:x:1010:1010:,,,:/home/danish:/bin/bash\n" +
 			"dave:x:1011:1011:,,,:/home/dave:/bin/bash\n" +
 			"dbcooper:x:1012:1012:,,,:/home/dbcooper:/bin/bash\n" +
 			"dknuth:x:1013:1013:,,,:/home/dknuth:/bin/bash\n" +
@@ -1859,7 +2035,7 @@ ETC_FS = {
 			"ponytail:x:1035:1035:,,,:/home/ponytail:/bin/bash\n" +
 			"rachel:x:1036:1036:,,,:/home/rachel:/bin/bash\n" +
 			"rastley:x:1037:1037:,,,:/home/rastley:/bin/bash\n" +
-			"rmunroe:x:1000:1000:,,,:/home/runmunroe:/bin/bash\n" +
+			"rmunroe:x:1000:1000:,,,:/home/rmunroe:/bin/bash\n" +
 			"rob:x:1038:1038:,,,:/home/rob:/bin/bash\n" +
 			"rpaul:x:1039:1039:,,,:/home/rpaul:/bin/bash\n" +
 			"rreagan:x:1040:1040:,,,:/home/rreagan:/bin/bash\n" +
@@ -1868,6 +2044,7 @@ ETC_FS = {
 			"sglau:x:1043:1043:,,,:/home/sglau:/bin/bash\n" +
 			"sjobs:x:1044:1044:,,,:/home/sjobs:/bin/bash\n" +
 			"whitehat:x:1045:1045:,,,:/home/whitehat:/bin/bash\n" +
+			"susie:x:1060:1060:,,,:/home/susie:/bin/bash\n" +
 			"valve:x:1046:100:,,,:/home/valve:/bin/bash\n" +
 			"mice:x:1047:101:,,,:/home/mice:/bin/bash\n" +
 			"student:x:1048:103:,,,:/home/student:/bin/bash\n" +
@@ -1884,10 +2061,11 @@ ETC_FS = {
 			"vegeta:x:1059:121:,,,:/home/vegeta:/bin/bash\n",    },
     'resolv.conf': {
         type: 'text',
-		content: "I am not showing you passwords, even encrypted. This is the closest you will get are Shadowfacts\n",
-        read: function (terminal, nick) {
-			xkcdDisplay(terminal, 1272);
-        }
+		content: "# Generated by NetworkManager\n" +
+			"search enderandrew.com\n" +
+			"nameserver 1.1.1.1\n" +
+			"nameserver 8.8.8.8\n" +
+			"# nameserver 127.0.0.1    it was DNS. it is always DNS.\n",
     },
     'shadow': {
         type: 'text',
@@ -2046,31 +2224,31 @@ GUEST_FS = {
     'bill': {
         type: 'file',
         read: function (terminal, nick) {
-            window.open('https://foxtrot.com/', '_newtab');
+            window.open('https://foxtrot.com/', '_blank');
         }
     },
     'david': {
         type: 'file',
         read: function (terminal, nick) {
-            window.open('https://www.buttercupfestival.com/', '_newtab');
+            window.open('https://www.buttercupfestival.com/', '_blank');
         }
     },
     'jeffrey': {
         type: 'file',
         read: function (terminal, nick) {
-            window.open('https://www.wigucomics.com/oc/index.php?comic=2', '_newtab');
+            window.open('https://www.wigucomics.com/oc/index.php?comic=2', '_blank');
         }
     },
     'jeph': {
         type: 'file',
         read: function (terminal, nick) {
-            window.open('https://questionablecontent.net/', '_newtab');
+            window.open('https://questionablecontent.net/', '_blank');
         }
     },
     'zach': {
         type: 'file',
         read: function (terminal, nick) {
-            window.open('https://www.smbc-comics.com/', '_newtab');
+            window.open('https://www.smbc-comics.com/', '_blank');
         }
     },
 };
@@ -2087,7 +2265,7 @@ HAIRY_FS = {
         type: 'text',
 		content: "I don't like everyone calling me hairy all the time.\n",
         read: function (terminal, nick) {
-            window.open('https://www.harrys.com/', '_newtab');
+            window.open('https://www.harrys.com/', '_blank');
         }
     },
 };
@@ -2104,7 +2282,7 @@ JBIDEN_FS = {
         type: 'text',
 		content: "Dark Brandon has returned.\n",
         read: function (terminal, nick) {
-			window.open('https://www.instagram.com/reel/C35kcSfRQgT/', '_newtab');
+			window.open('https://www.instagram.com/reel/C35kcSfRQgT/', '_blank');
         }
     },
 };
@@ -2134,7 +2312,7 @@ JSTAITE_FS = {
         type: 'text',
 		content: "This food is not problematic.\n",
         read: function (terminal, nick) {
-			window.open('https://jewelstaite.net/recipes/', '_newtab');
+			window.open('https://jewelstaite.net/recipes/', '_blank');
         }
     },
 };
@@ -2144,7 +2322,7 @@ JZETLEN_FS = {
         type: 'text',
 		content: "Words are the hard. Be simple.\n",
         read: function (terminal, nick) {
-			window.open('https://xkcd.com/simplewriter/', '_newtab');
+			window.open('https://xkcd.com/simplewriter/', '_blank');
         }
     },
 };
@@ -2222,7 +2400,7 @@ MLENHART_FS = {
         type: 'text',
 		content: "Math is delicious.\n",
         read: function (terminal, nick) {
-			window.open('https://bestdosgames.com/games/number-munchers/play', '_newtab');
+			window.open('https://bestdosgames.com/games/number-munchers/play', '_blank');
         }
     },
 };
@@ -2232,7 +2410,7 @@ MNT_FS = {
         type: 'text',
 		content: "Mounting / Intimacy Advice.\n",
         read: function (terminal, nick) {
-			window.open('https://www.youtube.com/watch?v=X-IJHU3xiGk&index=72&list=PL7atuZxmT956QzFpiCWAQT0uAOUU2iNcr&t=3m07s', '_newtab');
+			window.open('https://www.youtube.com/watch?v=X-IJHU3xiGk&index=72&list=PL7atuZxmT956QzFpiCWAQT0uAOUU2iNcr&t=3m07s', '_blank');
         }
     },
 };
@@ -2256,7 +2434,7 @@ NSILVER_FS = {
         type: 'text',
 		content: "No longer running 538.\n",
         read: function (terminal, nick) {
-			window.open('https://www.natesilver.net/', '_newtab');
+			window.open('https://www.natesilver.net/', '_blank');
         }
     },
 };
@@ -2321,7 +2499,7 @@ RMUNROE_FS = {
     'follow-me': {
         type: 'file',
         read: function (terminal, nick) {
-			window.open('https://bsky.app/profile/xkcd.com', '_newtab');
+			window.open('https://bsky.app/profile/xkcd.com', '_blank');
         }
     },
 };
@@ -2354,7 +2532,7 @@ RREAGAN_FS = {
     'finest-hour.txt': {
         type: 'text',
         read: function (terminal, nick) {
-			window.open('https://www.youtube.com/watch?v=Yq7FKO5DlV0', '_newtab');
+			window.open('https://www.youtube.com/watch?v=Yq7FKO5DlV0', '_blank');
         }
     },
 };
@@ -2379,7 +2557,7 @@ SCOTT_FS = {
 				 "it blew the plant to shambles.\n" +
 				 "I was, I confess, horrified - I sat and cried my eyes out!\n" +
 				 "Oh stupid sheep, satanic sheep, so wrong and rash and willful!\n" +
-				 "I nursed the cactus best I could, till finally it came about.n" +
+				 "I nursed the cactus best I could, till finally it came about.\n" +
                  "It grows apace now, once again, but all it blooms is steel wool!\n",
         read: function (terminal, nick) {
 			xkcdDisplay(terminal, 35);
@@ -2838,6 +3016,7 @@ HOME_FS = {
 		'sglau': mkHome('sglau', SGLAU_FS),
 		'sjobs': mkHome('sjobs', SJOBS_FS),
 		'student': mkHome('student', STUDENT_FS),
+		'susie': mkHome('susie', SUSIE_FS),
 		'valve': mkHome('valve', VALVE_FS),
 		'vegeta': mkHome('vegeta', VEGETA_FS),
 		'weyland': mkHome('weyland', WEYLAND_FS),
@@ -2896,7 +3075,6 @@ Filesystem = {
 					" \n"+
 					"This program is distributed in the hope that it will be useful,\n" +
 					"but WITHOUT ANY WARRANTY; without even the implied warranty of\n"+
-					"To navigate the xkcd comics, enter 'next', 'prev', 'first', 'last', 'display', or 'random'.\n\n" +
 					"MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n"+
 					"GNU General Public License for more details.\n" +
 					" \n"+
@@ -2942,7 +3120,19 @@ Filesystem = {
 					" \n"+
 					"You can start by experimenting with cowsay, weather, whereami, cal, find, fortune, games, import, make, man, clock, sl, aafire, figlet, asciiquarium, mode, color, trek, oregon-trail, and look\n" +
 					" \n"+
-					"Use 'ls', 'cat', and 'cd' to navigate the filesystem. Or type 'help' for help.\n"
+					"Use 'ls', 'cat', and 'cd' to navigate the filesystem. Or type 'help' for help.\n" +
+                    " \nExplore the simulated operating system:\n" +
+                    "  network (or cat /etc/hosts) - discover fictional hosts.\n" +
+                    "  traceroute skynet, ssh wopr, ssh hal9000, ssh glados\n" +
+                    "  apt list, apt search lib42, sudo apt install lib42\n" +
+                    "  personality --list, su glados, su hal, su joshua\n" +
+                    "  incident list, incident info lunch, sudo incident start lunch, quests\n" +
+                    "  systemctl list-dependencies, ps, journalctl, mail\n" +
+                    "  grub, sudo grub-reboot memtest, sudo reboot\n" +
+                    "  mode list, mode c64, mode loose-cable, mode burn-in\n" +
+                    "  stty 300, stty sane, setterm -blength 0, accessibility safe\n" +
+                    "  trek, oregon text; save and suspend inside either game.\n" +
+                    "Type network, incident list or cat /welcome.txt anytime.\n"
     },
 };
 
@@ -2980,8 +3170,9 @@ TerminalShell.pwd = Filesystem;
 TerminalShell.commands['cameljockey'] = TerminalShell.commands['chink'] = TerminalShell.commands['coon'] = TerminalShell.commands['dyke'] = TerminalShell.commands['fag'] = TerminalShell.commands['faggot'] = TerminalShell.commands['gay'] = TerminalShell.commands['hitler'] = TerminalShell.commands['jew'] = TerminalShell.commands['homo'] = TerminalShell.commands['kike'] = TerminalShell.commands['nazi'] = TerminalShell.commands['negro'] = TerminalShell.commands['nigga'] = TerminalShell.commands['nigger'] = TerminalShell.commands['queer'] = TerminalShell.commands['rape'] = TerminalShell.commands['retard'] = TerminalShell.commands['tranny'] = function (terminal, nick) {
 	terminal.print('Giving the internet an open prompt, people will test all kind of words to see what kind of response you might get. I\'m not surprised. But slurs are not acceptable. Grow up and learn some empathy.');
 	xkcdDisplay(terminal, 1357);
-    DOM.qsa('#prompt, #cursor').forEach(DOM.hide);
-    terminal.promptActive = false;
+    // lock(), not promptActive = false: the comic finishing its load calls
+    // setWorking(false), which used to switch the prompt straight back on.
+    Terminal.lock();
 };
 
 TerminalShell.commands['1337'] = TerminalShell.commands['leet'] = TerminalShell.commands['l33t'] = function (terminal, nick) {
@@ -2989,7 +3180,7 @@ TerminalShell.commands['1337'] = TerminalShell.commands['leet'] = TerminalShell.
 };
 
 TerminalShell.commands['2048'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/2048', '_newtab');
+	window.open('https://enderandrew.com/2048', '_blank');
 };
 
 TerminalShell.commands['34'] = TerminalShell.commands['rule34'] = TerminalShell.commands['rule-34'] = TerminalShell.commands['wetriffs'] = function (terminal, nick) {
@@ -3134,7 +3325,7 @@ TerminalShell.commands['ack'] = function (terminal, nick) {
 	}
 };
 
-TerminalShell.commands['anal'] = TerminalShell.commands['anus'] = TerminalShell.commands['arsehole'] = TerminalShell.commands['asshole'] = TerminalShell.commands['ballsack'] = TerminalShell.commands['bitch'] = TerminalShell.commands['biatch'] = TerminalShell.commands['blowjob'] = TerminalShell.commands['blow job'] = TerminalShell.commands['bollocks'] = TerminalShell.commands['boob'] = TerminalShell.commands['bugger'] = TerminalShell.commands['bum'] = TerminalShell.commands['butt'] = TerminalShell.commands['buttplug'] = TerminalShell.commands['cock'] = TerminalShell.commands['crap'] = TerminalShell.commands['cunt'] = TerminalShell.commands['dick'] = TerminalShell.commands['penis'] = TerminalShell.commands['piss'] = TerminalShell.commands['poop'] = TerminalShell.commands['pussy'] = TerminalShell.commands['shit'] = TerminalShell.commands['slut'] = TerminalShell.commands['vagina'] = TerminalShell.commands['whore'] = function (terminal, nick) {
+TerminalShell.commands['anal'] = TerminalShell.commands['anus'] = TerminalShell.commands['arsehole'] = TerminalShell.commands['asshole'] = TerminalShell.commands['ballsack'] = TerminalShell.commands['bitch'] = TerminalShell.commands['biatch'] = TerminalShell.commands['blowjob'] = TerminalShell.commands['bollocks'] = TerminalShell.commands['boob'] = TerminalShell.commands['bugger'] = TerminalShell.commands['bum'] = TerminalShell.commands['butt'] = TerminalShell.commands['buttplug'] = TerminalShell.commands['cock'] = TerminalShell.commands['crap'] = TerminalShell.commands['cunt'] = TerminalShell.commands['dick'] = TerminalShell.commands['penis'] = TerminalShell.commands['piss'] = TerminalShell.commands['poop'] = TerminalShell.commands['pussy'] = TerminalShell.commands['shit'] = TerminalShell.commands['slut'] = TerminalShell.commands['vagina'] = TerminalShell.commands['whore'] = function (terminal, nick) {
 	terminal.print('Giving the internet an open prompt, people will test all kind of words to see what kind of response you might get. I\'m not surprised. Neither XKCD nor I are above a dirty joke, but I am not going to make a low-hanging joke for every swear word. Some however have corresponding XKCD references, so they are included.');
 };
 
@@ -3157,7 +3348,7 @@ TerminalShell.commands['aconnect'] = function (terminal, nick) {
 	xkcdDisplay(terminal, 807);
 };
 
-TerminalShell.commands['acpi'] = TerminalShell.commands['acpi_available	'] = TerminalShell.commands['acpid'] = TerminalShell.commands['apm'] = TerminalShell.commands['apmd'] = function (terminal, nick) {
+TerminalShell.commands['acpi'] = TerminalShell.commands['acpi_available'] = TerminalShell.commands['acpid'] = TerminalShell.commands['apm'] = TerminalShell.commands['apmd'] = function (terminal, nick) {
     terminal.print('Why are you interested in a power interface? I say only root users truly have a power interface.');
 	xkcdDisplay(terminal, 643);
 };
@@ -3174,16 +3365,16 @@ TerminalShell.commands['address'] = TerminalShell.commands['addresses'] = functi
 	terminal.print('I mean your physical address');
 	terminal.print(' ');
 	terminal.print('28:05:FF:58:31:05');
-	DOM.qs('#screen').style.background = 'url(address.jpg) center no-repeat';
+	setScreenBackdrop('address.jpg');
 	xkcdDisplay(terminal, 2075);
 };
 
 TerminalShell.commands['adr'] = TerminalShell.commands['adarkroom'] = function (terminal, nick) {
-	window.open('https://adr.enderandrew.com/', '_newtab');
+	window.open('https://adr.enderandrew.com/', '_blank');
 };
 
 TerminalShell.commands['adventure'] = function (terminal, nick) {
-    window.open('https://www.web-adventures.org/cgi-bin/webfrotz?s=Adventure&t=Y', '_newtab');
+    window.open('https://www.web-adventures.org/cgi-bin/webfrotz?s=Adventure&t=Y', '_blank');
 };
 
 TerminalShell.commands['alexa'] = function (terminal, nick) {
@@ -3194,7 +3385,7 @@ TerminalShell.commands['alexa'] = function (terminal, nick) {
 TerminalShell.commands['alias'] = function (terminal, nick) {
     terminal.print('That show really jumped the shark. But then again, what do you expect from JJ Abrams? If you just want to substitute one string for another, I have just the thing.');
 	xkcdDisplay(terminal, 1288);
-	window.open('https://chrome.google.com/webstore/detail/xkcd-substitutions/jkgogmboalmaijfgfhfepckdgjeopfhk?hl=en', '_newtab');
+	window.open('https://chrome.google.com/webstore/detail/xkcd-substitutions/jkgogmboalmaijfgfhfepckdgjeopfhk?hl=en', '_blank');
 };
 
 TerminalShell.commands['alsactl'] = TerminalShell.commands['amidi'] = TerminalShell.commands['amixer'] = TerminalShell.commands['aplaymidi'] = TerminalShell.commands['arecord'] = TerminalShell.commands['arecordmidi'] = function (terminal, nick) {
@@ -3259,8 +3450,8 @@ TerminalShell.commands['ansible-navigator'] = function (terminal, nick) {
 
 TerminalShell.commands['aol'] = function (terminal, nick) {
     let aolSound = new Audio('aol.mp3');
-    aolSound.play();
-    DOM.qs('#screen').style.background = 'url(what_year_is_it.jpg) center no-repeat';
+    playSound(aolSound);
+    setScreenBackdrop('what_year_is_it.jpg');
 	xkcdDisplay(terminal, 256);
 };
 
@@ -3423,14 +3614,14 @@ TerminalShell.commands['apt-get'] = TerminalShell.commands['yum'] = TerminalShel
 			delay(500).then(() => terminal.print('You go get it, girl!'));
 		} else if (cmd_args.includes('up')) {
 			delay(500).then(() => terminal.print('UP GOER FIVE!'));
-			window.open('https://xkcd.com/1133/', '_newtab');
+			window.open('https://xkcd.com/1133/', '_blank');
 		} else if (cmd_args.includes('down')) {
 			delay(500).then(() => terminal.print('way, way down...'));
-			window.open('https://what-if.xkcd.com/135/', '_newtab');
+			window.open('https://what-if.xkcd.com/135/', '_blank');
         } else if (cmd_args=='') {
             terminal.print('Yum needs an additional command like install, update, upgrade, remove, etc. It also has Super Cow Powers.');
         } else {
-            terminal.print('E: Invalid operation ' + cmd_args);
+            terminal.printError('E: Invalid operation ' + cmd_args);
         }
     }
 };
@@ -3446,7 +3637,7 @@ TerminalShell.commands['ar'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['arena5'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/arena5', '_newtab');
+	window.open('https://enderandrew.com/arena5', '_blank');
 };
 
 TerminalShell.commands['arch'] = function (terminal, nick) {
@@ -3741,14 +3932,14 @@ function stripTrailingSlashes(p) {
 }
 
 TerminalShell.commands['base32'] = function (terminal, nick) {
-    window.open('https://www.youtube.com/watch?v=qItugh-fFgg', '_newtab');
+    window.open('https://www.youtube.com/watch?v=qItugh-fFgg', '_blank');
 	xkcdDisplay(terminal, 540);
 };
 
 TerminalShell.commands['basename'] = function (terminal, path, suffix) {
     // No arguments: original joke stands.
     if (!path) {
-        window.open('https://www.youtube.com/watch?v=qItugh-fFgg', '_newtab');
+        window.open('https://www.youtube.com/watch?v=qItugh-fFgg', '_blank');
         xkcdDisplay(terminal, 540);
         return;
     }
@@ -3779,8 +3970,8 @@ TerminalShell.commands['bc'] = TerminalShell.commands['dc'] = function (terminal
 TerminalShell.commands['bg'] = TerminalShell.commands['suspend'] = function (terminal, nick) {
     terminal.print('You want to suspend me and move me to the background? You\'re not getting rid of me that easily.');
     let halSound = new Audio('hal.mp3');
-    halSound.play();
-    DOM.qs('#screen').style.background = 'url(hal.jpg) center no-repeat';
+    playSound(halSound);
+    setScreenBackdrop('hal.jpg');
 };
 
 TerminalShell.commands['bind'] = TerminalShell.commands['bind9'] = function (terminal, nick) {
@@ -3789,7 +3980,7 @@ TerminalShell.commands['bind'] = TerminalShell.commands['bind9'] = function (ter
 };
 
 TerminalShell.commands['bitburner'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/bitburner', '_newtab');
+	window.open('https://enderandrew.com/bitburner', '_blank');
 };
 
 TerminalShell.commands['blkid'] = function (terminal, nick) {
@@ -3801,11 +3992,11 @@ TerminalShell.commands['blkid'] = function (terminal, nick) {
 
 TerminalShell.commands['bluesky'] = TerminalShell.commands['bsky'] = function (terminal, nick) {
     terminal.print('Better than Twitter these days, then again, most things are better than that cesspool.');
-	window.open('https://bsky.app/profile/xkcd.com', '_newtab');
+	window.open('https://bsky.app/profile/xkcd.com', '_blank');
 };
 
 TerminalShell.commands['bomberman'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/bomberman', '_newtab');
+	window.open('https://enderandrew.com/bomberman', '_blank');
 };
 
 TerminalShell.commands['boner'] = function (terminal, nick) {
@@ -3830,15 +4021,15 @@ TerminalShell.commands['break'] = function (terminal, nick) {
 
 TerminalShell.commands['breakhack'] = function (terminal, nick) {
 	terminal.print('Break the hacker with a $5 wrench? Or play a Break-sized Nethack game?');
-	window.open('https://enderandrew.com/breakhack', '_newtab');
+	window.open('https://enderandrew.com/breakhack', '_blank');
 };
 
 TerminalShell.commands['breakout'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/breakout', '_newtab');
+	window.open('https://enderandrew.com/breakout', '_blank');
 };
 
 TerminalShell.commands['brogue'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/brogue', '_newtab');
+	window.open('https://enderandrew.com/brogue', '_blank');
 };
 
 TerminalShell.commands['browser'] = function (terminal, nick) {
@@ -3869,6 +4060,7 @@ TerminalShell.commands['cal'] = function (terminal, nick) {
 	let cmd_args = Array.prototype.slice.call(arguments);
     cmd_args.shift(); // terminal
 	let cmd_num = +cmd_args;
+    let d, now;
     if (cmd_args=='') {
         d=new Date();
     } else {
@@ -3919,10 +4111,12 @@ TerminalShell.commands['cat'] = function (terminal) {
     let filename = Array.isArray(args[0]) ? args[0][0] : args[0];
 
     if (!filename) {
-        terminal.print("cat: missing operand");
-        return;
+        if (Array.isArray(TerminalShell._pipedStdin)) { TerminalShell._pipedStdin.forEach(function (line) { terminal.printText(line); }); return 0; }
+        terminal.printError("cat: missing operand");
+        return 1;
     }
 
+    if (filename === '-' && Array.isArray(TerminalShell._pipedStdin)) { TerminalShell._pipedStdin.forEach(function (line) { terminal.printText(line); }); return 0; }
     let currentPath = getPwd() || '/';
     let absPath = resolvePathString(currentPath, filename);
     let item = getFsObject(absPath);
@@ -3932,10 +4126,9 @@ TerminalShell.commands['cat'] = function (terminal) {
         let processed = false;
 
         // A. Print Text Content (If it exists)
-        if (item.content) {
-            let lines = item.content.split('\n');
-            lines.forEach(function(line) {
-                terminal.print(line);
+        if (typeof item.content === "string") {
+            if (item.content !== "") contentLines(item.content).forEach(function(line) {
+                printTextLine(terminal, line);
             });
             processed = true;
         }
@@ -3948,15 +4141,15 @@ TerminalShell.commands['cat'] = function (terminal) {
 
         // C. Handle Links (Only if nothing else happened)
         if (item.type === 'link' && !processed) {
-            terminal.print('Opening ' + item.url + '...');
-            window.open(item.url, '_blank');
+            terminal.printText('Opening ' + item.url + '...');
+            try { var link = new URL(item.url, document.baseURI); if (/^https?:$/.test(link.protocol)) window.open(link.href, '_blank', 'noopener'); else { terminal.printError('cat: unsupported URL scheme'); return 1; } } catch (e) { terminal.printError('cat: invalid URL'); return 1; }
             processed = true;
         }
 
         // D. Handle Directories
-        if (item.type === 'dir') {
-            terminal.print("cat: " + filename + ": Is a directory");
-            return;
+        if (item === Filesystem || item.type === 'dir') {
+            terminal.printError("cat: " + filename + ": Is a directory");
+            return 1;
         }
         
         // If we found the object but didn't know what to do with it
@@ -3965,7 +4158,7 @@ TerminalShell.commands['cat'] = function (terminal) {
 
     // --- 2. XKCD ALT TEXT HANDLING ---
     // Ensure getBasename is used if available, otherwise fallback logic
-    let nameCheck = (typeof getBasename === 'function') ? getBasename(filename) : filename.split('/').pop();
+    let nameCheck = filename.split('/').pop();
     
     if (nameCheck === 'alt.txt') {
         let match = filename.match(/^(\d+)/);
@@ -3973,7 +4166,7 @@ TerminalShell.commands['cat'] = function (terminal) {
             let num = Number(match[1]);
             terminal.setWorking(true);
             xkcd.get(num, function (data) {
-                terminal.print(data.alt);
+                terminal.printText(data.alt);
                 terminal.setWorking(false);
             }, function () {
                 terminal.printError('cat: "' + filename + '": No such file or directory.');
@@ -3988,7 +4181,7 @@ TerminalShell.commands['cat'] = function (terminal) {
 };
 
 TerminalShell.commands['cavestory'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/cavestory', '_newtab');
+	window.open('https://enderandrew.com/cavestory', '_blank');
 };
 
 TerminalShell.commands['cd'] = function(terminal, path) {
@@ -4030,17 +4223,17 @@ TerminalShell.commands['cd'] = function(terminal, path) {
 };
 
 TerminalShell.commands['cdogs'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/cdogs', '_newtab');
+	window.open('https://enderandrew.com/cdogs', '_blank');
 };
 
 TerminalShell.commands['celeste'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/cdogs', '_newtab');
+	window.open('https://enderandrew.com/celeste', '_blank');
 };
 
 TerminalShell.commands['chat'] = function (terminal, nick) {
 	terminal.print('eliza, cleverbot, evie or chatgpt? It seems like you\'re always chatting with bots these days, whether you realize it or not.');
 	xkcdDisplay(terminal, 632);
-	window.open('https://web.archive.org/web/20100103023116/http://vkcouplestesting.com/', '_newtab');
+	window.open('https://web.archive.org/web/20100103023116/http://vkcouplestesting.com/', '_blank');
 };
 
 TerminalShell.commands['chatgpt'] = function (terminal, nick) {
@@ -4055,7 +4248,7 @@ TerminalShell.commands['cheat'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['chip'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/chip', '_newtab');
+	window.open('https://enderandrew.com/chip', '_blank');
 };
 
 TerminalShell.commands['chown'] = TerminalShell.commands['chgrp'] = TerminalShell.commands['chmod'] = TerminalShell.commands['chattr'] = function (terminal, nick) {
@@ -4091,13 +4284,13 @@ TerminalShell.commands['chkconfig'] = function (terminal) {
             // SINGLE SERVICE
             let proc = ProcessManager.find(targetService);
             if (!proc) {
-                terminal.print('error reading information on service ' + targetService + ': No such file or directory');
+                terminal.printError('error reading information on service ' + targetService + ': No such file or directory');
                 return;
             }
             if (proc.name === 'skynet') {
                 let halSound = new Audio('hal.mp3');
-                halSound.play();
-                DOM.qs('#screen').style.background = 'url(hal.jpg) center no-repeat';
+                playSound(halSound);
+                setScreenBackdrop('hal.jpg');
                 xkcdDisplay(terminal, 1046);
                 return; 
             }
@@ -4124,14 +4317,14 @@ TerminalShell.commands['chkconfig'] = function (terminal) {
 TerminalShell.commands['chroot'] = function (terminal, nick) {
 	terminal.print('You want to swap me out for another root directory?');
 	let halSound = new Audio('hal.mp3');
-	halSound.play();
-	DOM.qs('#screen').style.background = 'url(hal.jpg) center no-repeat';
+	playSound(halSound);
+	setScreenBackdrop('hal.jpg');
 };
 
 TerminalShell.commands['cksum'] = TerminalShell.commands['sha256sum'] = function (terminal, nick) {
     terminal.print('Check some what? Check some stonks on the internet for you, perhaps? First off, I\'m not Siri. Though spoiler alert, your retirement is not looking good. Oh, you want me to check hashes?');
 	xkcdDisplay(terminal, 426);
-	window.open('https://geohashing.site/geohashing/Main_Page', '_newtab');
+	window.open('https://geohashing.site/geohashing/Main_Page', '_blank');
 };
 
 TerminalShell.commands['clamscan'] = TerminalShell.commands['antivirus'] = TerminalShell.commands['anti-virus'] = function (terminal, nick) {
@@ -4141,7 +4334,7 @@ TerminalShell.commands['clamscan'] = TerminalShell.commands['antivirus'] = Termi
 };
 
 TerminalShell.commands['cleverbot'] = function (terminal, nick) {
-    window.open('http://www.cleverbot.com', '_newtab');
+    window.open('http://www.cleverbot.com', '_blank');
 };
 
 TerminalShell.commands['clit'] = TerminalShell.commands['clitoris'] = function (terminal, nick) {
@@ -4206,7 +4399,7 @@ TerminalShell.commands['continue'] = TerminalShell.commands['Continue'] = functi
 
 TerminalShell.commands['cortana'] = function (terminal, nick) {
     terminal.print('Microsoft abandoned Cortana almost as fast as they shutdown Tay. Now they are all about ChatGPT and CoPilot.');
-	window.open('https://en.wikipedia.org/wiki/Tay_(chatbot)', '_newtab');
+	window.open('https://en.wikipedia.org/wiki/Tay_(chatbot)', '_blank');
 };
 
 TerminalShell.commands['cowsay'] = TerminalShell.commands['cowthink'] = function (terminal, args) {
@@ -4263,6 +4456,11 @@ TerminalShell.commands['cowsay'] = TerminalShell.commands['cowthink'] = function
 
     // 5. Select the Cow Style
     // We map the numbers to the cowsay objects to avoid 45 if/else statements
+    if (typeof cowsay === 'undefined') {
+        terminal.printError('cowsay: the cow failed to load (the unpkg script was blocked). Moo.');
+        return false;
+    }
+
     let cowStyles = [
         cowsay.COW,           // 0 (Default)
         cowsay.BEAVIS_ZEN,    // 1
@@ -4323,66 +4521,37 @@ TerminalShell.commands['cowsay'] = TerminalShell.commands['cowthink'] = function
     }
 
     // 6. Output
-    terminal.print(cowsay.say({
+    terminal.print(DOM.elWith('span', 'text', cowsay.say({
         text: text,
         cow: selectedCow
-    }));
+    })));
 };
 
 TerminalShell.commands['cp'] = TerminalShell.commands['cpio'] = function (terminal) {
-    var args = Array.prototype.slice.call(arguments).slice(1);
-
+    var args = Array.prototype.slice.call(arguments, 1);
     terminal.print('Copy will complete in 15 minutes. I mean 6 days. I mean 30 seconds...');
-    
-    if (args.length < 2) {
-        terminal.print("cp: missing file operand");
-        return;
+    if (args.length < 2) { terminal.printError('cp: missing file operand'); return 1; }
+    var source = resolvePathString(getPwd() || '/', args[0]);
+    var dest = resolvePathString(getPwd() || '/', args[1]);
+    var item = getFsObject(source), target = getFsObject(dest);
+    if (!item) { terminal.printError('cp: cannot stat ' + args[0] + ': No such file or directory'); return 1; }
+    if (item === Filesystem || item.type === 'dir') { terminal.printError('cp: omitting directory ' + args[0]); return 1; }
+    if (TerminalShell.checkFileRead && !TerminalShell.checkFileRead(source)) { terminal.printError('cp: ' + args[0] + ': Permission denied'); return 1; }
+    if (target === Filesystem || (target && target.type === 'dir')) dest = dest.replace(/\/$/, '') + '/' + pathFilename2(source);
+    var loc = TerminalShell.resolveWriteTarget(dest);
+    if (!loc || !isCreatableEntryName(loc.name)) { terminal.printError('cp: cannot create regular file ' + dest + ': ' + (loc ? 'Invalid filename (reserved by EnderOS)' : (TerminalShell.resolveError || 'No such file or directory'))); return 1; }
+    target = fsOwn(loc.dir, loc.name);
+    if (target === item) { terminal.printError('cp: source and destination are the same file'); return 1; }
+    if (target && target.type === 'dir') { terminal.printError('cp: destination is a directory'); return 1; }
+    if (target && Object.getOwnPropertyDescriptor(target, 'content')?.get) { terminal.printError('cp: Read-only file system'); return 1; }
+    if (target && typeof target.content === 'string' && typeof item.content === 'string') {
+        return writeRedirectTarget(terminal, {file: dest, append: false}, [item.content]) ? 0 : 1;
     }
-    
-    let sourcePath = args[0];
-    let destPath = args[1];
-
-    let currentPath = getPwd() || '/';
-    let absSource = resolvePathString(currentPath, sourcePath);
-    let sourceObj = getFsObject(absSource);
-
-    if (!sourceObj) {
-        terminal.print("cp: cannot stat '" + sourcePath + "': No such file or directory");
-        return;
-    }
-    if (sourceObj.type === 'dir') {
-        terminal.print("cp: omitting directory '" + sourcePath + "'");
-        return;
-    }
-
-    // Destination handling
-    let absDest = resolvePathString(currentPath, destPath);
-    let destObj = getFsObject(absDest);
-    
-    let targetDir, targetName;
-
-    if (destObj && destObj.type === 'dir') {
-        // Copying INTO a directory
-        targetDir = destObj.fs || destObj; 
-        targetName = pathFilename2(absSource); 
-    } else {
-        // Copying AS a filename (rename)
-        let destInfo = getParentDirAndName(destPath);
-        
-        // FIX: Allow the parent to be a 'dir' OR the root Filesystem
-        let isDirectory = (destInfo.parentObj && destInfo.parentObj.type === 'dir') || (destInfo.parentObj === Filesystem);
-
-        if (!destInfo.parentObj || !isDirectory) {
-            terminal.print("cp: cannot create regular file '" + destPath + "': No such file or directory");
-            return;
-        }
-        
-        targetDir = destInfo.parentObj.fs || destInfo.parentObj;
-        targetName = destInfo.name;
-    }
-
-    // Perform Copy
-    targetDir[targetName] = Object.assign({}, sourceObj);
+    var copy = Object.assign({}, item);
+    delete copy.owner; delete copy.group; delete copy._size; delete copy._mtime;
+    if (target) { copy.owner = target.owner; copy.group = target.group; copy.mode = target.mode; }
+    loc.dir[loc.name] = copy;
+    return 0;
 };
 
 TerminalShell.commands['csplit'] = TerminalShell.commands['cut'] = TerminalShell.commands['split'] = function (terminal, nick) {
@@ -4420,7 +4589,7 @@ TerminalShell.commands['dd'] = TerminalShell.commands['ddrescue'] = function (te
 };
 
 TerminalShell.commands['decker'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/decker/', '_newtab');
+	window.open('https://enderandrew.com/decker/', '_blank');
 };
 
 TerminalShell.commands['declare'] = function (terminal, nick) {
@@ -4429,7 +4598,7 @@ TerminalShell.commands['declare'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['defblade'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/defblade/', '_newtab');
+	window.open('https://enderandrew.com/defblade/', '_blank');
 };
 
 TerminalShell.commands['df'] = function (terminal, nick) {
@@ -4452,12 +4621,12 @@ TerminalShell.commands['dildo'] = TerminalShell.commands['fleshlight'] = Termina
 };
 
 TerminalShell.commands['dink-smallwood'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/RTDink/', '_newtab');
+	window.open('https://enderandrew.com/RTDink/', '_blank');
 };
 
 TerminalShell.commands['dinorun'] = function (terminal, nick) {
 	xkcdDisplay(terminal, 135);
-	window.open('https://enderandrew.com/dinorun', '_newtab');
+	window.open('https://enderandrew.com/dinorun', '_blank');
 };
 
 // Simple deterministic string hash (djb2-ish, 32-bit). Used to derive
@@ -4477,16 +4646,24 @@ function hashString(s) {
 // -S/-t have something stable to sort on. Directories are always 4096,
 // matching a real filesystem's directory-entry size.
 function getFileMeta(name, item) {
-    if (item._size === undefined || item._mtime === undefined) {
-        if (item.type === 'dir') {
-            item._size = 4096;
-        } else {
-            item._size = 32 + (hashString(name + ':size') % 65504); // ~32B .. ~64KB
-        }
+    // Files with real content report their real length, so ls -l, stat
+    // and du agree with what cat prints (and track edits and redirects).
+    let size;
+    if (item.type === 'dir' || item === Filesystem) {
+        size = 4096;
+    } else if (item.type === 'symlink') {
+        size = new TextEncoder().encode(item.target).length;
+    } else if (typeof item.content === 'string') {
+        size = new TextEncoder().encode(item.content).length;
+    } else {
+        if (item._size === undefined) item._size = 32 + (hashString(name + ':size') % 65504); // ~32B .. ~64KB
+        size = item._size;
+    }
+    if (item._mtime === undefined) {
         const TWO_YEARS_MS = 2 * 365 * 24 * 60 * 60 * 1000;
         item._mtime = new Date(Date.now() - (hashString(name + ':mtime') % TWO_YEARS_MS));
     }
-    return { size: item._size, mtime: item._mtime };
+    return { size: size, mtime: item._mtime };
 }
 
 // The part of the filename after the last dot, ignoring a leading dot
@@ -4563,7 +4740,7 @@ TerminalShell.commands['dir'] = TerminalShell.commands['ls'] = TerminalShell.com
             listing = targetFS.fs;
         } else {
             // Listing a file just echoes its name, as real ls does.
-            terminal.print(pathArg);
+            terminal.printText(pathArg);
             return;
         }
     }
@@ -4573,9 +4750,6 @@ TerminalShell.commands['dir'] = TerminalShell.commands['ls'] = TerminalShell.com
     if (!showHidden) {
         files = files.filter(function(f) { return !f.startsWith('.'); });
     }
-    files = files.filter(function(f) { 
-        return f !== 'enter' && f !== 'fs' && f !== 'type'; 
-    });
 
     if (files.length === 0) return;
 
@@ -4634,8 +4808,8 @@ TerminalShell.commands['dir'] = TerminalShell.commands['ls'] = TerminalShell.com
             // Generate Metadata
             let perms = isLink ? 'lrwxrwxrwx' : (isDir ? 'drwxr-xr-x' : (isExec ? '-rwxr-xr-x' : '-rw-r--r--'));
             let links = isDir ? '2' : '1';
-            let owner = 'root';
-            let group = 'root';
+            let owner = item.owner || 'root';
+            let group = item.group || 'root';
             let size = String(meta[f].size).padStart(5, ' ');
             let date = formatFileDate(meta[f].mtime);
             let suffix = typeSuffix(item);
@@ -4647,14 +4821,14 @@ TerminalShell.commands['dir'] = TerminalShell.commands['ls'] = TerminalShell.com
             
             if (isLink) {
                 // Link Style (Cyan)
-                outputBuffer += '<span class="click-link" data-url="' + item.url + '">' + f + suffix + '</span>';
-                outputBuffer += '<span style="color: inherit;"> -> ' + item.url + '</span>';
-            } else if (TerminalShell.commands[f]) {
+                outputBuffer += '<span class="click-link" data-url="' + escapeHtml(item.url) + '">' + escapeHtml(f + suffix) + '</span>';
+                outputBuffer += '<span style="color: inherit;"> -> ' + escapeHtml(item.url) + '</span>';
+            } else if (Object.prototype.hasOwnProperty.call(TerminalShell.commands, f)) {
                 // Command Style (Green)
-                outputBuffer += '<span class="click-command" data-cmd="' + f + '">' + f + suffix + '</span>';
+                outputBuffer += '<span class="click-command" data-cmd="' + escapeHtml(f) + '">' + escapeHtml(f + suffix) + '</span>';
             } else {
                 // Standard File
-                outputBuffer += '<span>' + f + suffix + '</span>';
+                outputBuffer += '<span>' + escapeHtml(f + suffix) + '</span>';
             }
             
             outputBuffer += '</div>';
@@ -4692,11 +4866,11 @@ TerminalShell.commands['dir'] = TerminalShell.commands['ls'] = TerminalShell.com
                     
                     // Build Item String
                     if (item.type === 'link') {
-                        outputBuffer += '<span class="click-link" data-url="' + item.url + '">' + paddedName + '</span>';
-                    } else if (TerminalShell.commands[f]) {
-                        outputBuffer += '<span class="click-command" data-cmd="' + f + '">' + paddedName + '</span>';
+                        outputBuffer += '<span class="click-link" data-url="' + escapeHtml(item.url) + '">' + escapeHtml(paddedName) + '</span>';
+                    } else if (Object.prototype.hasOwnProperty.call(TerminalShell.commands, f)) {
+                        outputBuffer += '<span class="click-command" data-cmd="' + escapeHtml(f) + '">' + escapeHtml(paddedName) + '</span>';
                     } else {
-                        outputBuffer += '<span>' + paddedName + '</span>';
+                        outputBuffer += '<span>' + escapeHtml(paddedName) + '</span>';
                     }
                 }
             }
@@ -4711,7 +4885,7 @@ TerminalShell.commands['dir'] = TerminalShell.commands['ls'] = TerminalShell.com
 
 TerminalShell.commands['dircolors'] = function (terminal, nick) {
     terminal.print('Taste the rainbow.');
-	DOM.qs('#screen').style.background = 'url(puking-rainbows.jpg) center no-repeat';
+	setScreenBackdrop('puking-rainbows.jpg');
 };
 
 TerminalShell.commands['pwd'] = function (terminal, path) {
@@ -4722,7 +4896,7 @@ TerminalShell.commands['pwd'] = function (terminal, path) {
 TerminalShell.commands['dirname'] = function (terminal, path) {
     // No arguments: same joke basename uses on no args.
     if (!path) {
-        window.open('https://www.youtube.com/watch?v=qItugh-fFgg', '_newtab');
+        window.open('https://www.youtube.com/watch?v=qItugh-fFgg', '_blank');
         xkcdDisplay(terminal, 540);
         return;
     }
@@ -4747,7 +4921,7 @@ TerminalShell.commands['discord'] = function (terminal, nick) {
 
 TerminalShell.commands['doom'] = function (terminal, nick) {
 	terminal.print('Yes, it can run Doom.');
-	window.open('https://enderandrew.com/doom', '_newtab');
+	window.open('https://enderandrew.com/doom', '_blank');
 };
 
 TerminalShell.commands['dos'] = function (terminal, nick) {
@@ -4794,7 +4968,7 @@ TerminalShell.commands['du'] = function (terminal, path) {
 	let item = getFsObject(absPath);
 
 	if (!item) {
-		terminal.print("du: cannot access '" + path + "': No such file or directory");
+		terminal.printError("du: cannot access '" + path + "': No such file or directory");
 		return;
 	}
 
@@ -4809,7 +4983,7 @@ TerminalShell.commands['du'] = function (terminal, path) {
 
 	if (!isRoot && item.type !== 'dir') {
 		// Single file: real du just reports that file's own size.
-		terminal.print(entrySize(path, item) + '\t' + path);
+		terminal.printText(entrySize(path, item) + '\t' + path);
 		return;
 	}
 
@@ -4850,22 +5024,22 @@ TerminalShell.commands['du'] = function (terminal, path) {
 };
 
 TerminalShell.commands['duke2'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/duke2/', '_newtab');
+	window.open('https://enderandrew.com/duke2/', '_blank');
 };
 
 TerminalShell.commands['dungeon-rush'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/dungeon-rush/', '_newtab');
+	window.open('https://enderandrew.com/dungeon-rush/', '_blank');
 };
 
 TerminalShell.commands['ebay'] = TerminalShell.commands['eBay'] = function (terminal, nick) {
     terminal.print('Ordering you a length of rubber hose.');
 	xkcdDisplay(terminal, 576);
-	window.open('https://web.archive.org/web/20111118181506/http://bieh.net/2010/11/08/xkcd-576/', '_newtab');
+	window.open('https://web.archive.org/web/20111118181506/http://bieh.net/2010/11/08/xkcd-576/', '_blank');
 };
 
 TerminalShell.commands['echo'] = function (terminal, name) {
 	if (!name) {
-        terminal.print('touch: missing file operand');
+        terminal.print(' ');
 		terminal.print('Or did you just want to talk about Ecco? I never did beat any of those Ecco the Dolphin games. Or did you mean Amazon Echo? Man, those things scare me almost as much as Siri and Alexa.');
 		xkcdDisplay(terminal, 1807);
         return;
@@ -4873,9 +5047,9 @@ TerminalShell.commands['echo'] = function (terminal, name) {
     // Reconstruct the string from arguments
     let output = Array.prototype.slice.call(arguments).slice(1).join(' ');
     
-    // Basic handling of environment variables (e.g., $USER)
-    output = output.replace('$USER', User || 'guest');
-    output = output.replace('$HOME', '/home/' + (User || 'guest'));
+    // $VARIABLES are expanded by the shell before echo runs (enderos.js),
+    // so echo prints its arguments exactly as it receives them -- which
+    // keeps 'single $QUOTES' literal, as in bash.
     
     // echo's output is user-supplied, and terminal.print() hands plain
     // strings to jQuery's .append(), which parses them as HTML. Wrapping
@@ -4885,7 +5059,7 @@ TerminalShell.commands['echo'] = function (terminal, name) {
 
 TerminalShell.commands['eliza'] = function (terminal, nick) {
     // TerminalShell.commands['curl'](terminal, "https://enderandrew.com/eliza/");
-	window.open('https://enderandrew.com/eliza/', '_newtab');
+	window.open('https://enderandrew.com/eliza/', '_blank');
 };
 
 TerminalShell.commands['enable'] = function (terminal, nick) {
@@ -4900,7 +5074,7 @@ TerminalShell.commands['enable'] = function (terminal, nick) {
     } else if (cmd_args.includes('ad-blocker') || cmd_args.includes('blocker')) {
         terminal.print('Please enable your ad blockers, disable high-heat drying, and remove your device from Airplane Mode and set it to Boat Mode. And just for you, we have enabled a special blocker.');
 		xkcdDisplay(terminal, 862);
-		window.open('https://github.com/vEnhance/wintermelon', '_newtab');
+		window.open('https://github.com/vEnhance/wintermelon', '_blank');
     } else {
         terminal.print('My therapist, Eliza, tells me that I enable you too much. You can try to enable time-travel or spacebar. Or you could speak to Eliza.');
     }
@@ -4993,7 +5167,7 @@ TerminalShell.commands['espeak'] = function (terminal) {
     utterance.volume = options.volume;
 
     // 6. Apply Voice Selection
-    var voices = window.speechSynthesis.getVoices();
+    voices = window.speechSynthesis.getVoices();
     if (options.voiceName) {
         // Try to find a partial match (e.g. "Google US" or "en-GB")
         var foundVoice = voices.find(function(v) { 
@@ -5039,7 +5213,7 @@ TerminalShell.commands['expect'] = function (terminal, nick) {
 
 TerminalShell.commands['expand'] = function (terminal, nick) {
     terminal.print('Your waistline seems to do that every year.');
-	window.open('https://what-if.xkcd.com/67/', '_newtab');
+	window.open('https://what-if.xkcd.com/67/', '_blank');
 };
 
 TerminalShell.commands['export'] = function (terminal, nick) {
@@ -5102,7 +5276,7 @@ TerminalShell.commands['expr'] = function (terminal) {
 
 TerminalShell.commands['facebook'] = function (terminal, nick) {
     terminal.print('THE Facebook.');
-	window.open('https://www.facebook.com/TheXKCD/', '_newtab');
+	window.open('https://www.facebook.com/TheXKCD/', '_blank');
 };
 
 TerminalShell.commands['fail'] = TerminalShell.commands['Fail'] = function (terminal, nick) {
@@ -5114,14 +5288,15 @@ TerminalShell.commands['fail'] = TerminalShell.commands['Fail'] = function (term
 TerminalShell.commands['false'] = function (terminal, nick) {
     terminal.print('What is even true even more?');
 	xkcdDisplay(terminal, 2592);
+	return false; // so `false && x` skips x and `false || x` runs it
 };
 
 TerminalShell.commands['fdisk'] = TerminalShell.commands['cfdisk'] = TerminalShell.commands['gparted'] = TerminalShell.commands['parted'] = function (terminal, nick) {
     if (this.sudo) {
         terminal.print('I don\'t take kindly to threats. /home/Engelbert.Humperdinck/donkey-porn/ was just deleted.');
         let halSound = new Audio('hal.mp3');
-        halSound.play();
-        DOM.qs('#screen').style.background = 'url(hal.jpg) center no-repeat';
+        playSound(halSound);
+        setScreenBackdrop('hal.jpg');
     } else {
         terminal.print('Must be root.');
     }
@@ -5137,7 +5312,7 @@ TerminalShell.commands['fg'] = function (terminal, nick) {
 	xkcdDisplay(terminal, 676);
 };
 
-TerminalShell.commands['figlet'] = function(terminal, args) {
+TerminalShell.commands['figlet'] = function(terminal) {
     // 1. Parse Arguments
     var args = Array.prototype.slice.call(arguments).slice(1);
     var text = args.join(' ');
@@ -5286,7 +5461,7 @@ TerminalShell.commands['find'] = TerminalShell.commands['locate'] = TerminalShel
 		xkcdDisplay(terminal, 1553);
     } else if (cmd_args == 'love') {
         terminal.print('You\'re looking for love in Alderaan places.');
-		window.open('https://what-if.xkcd.com/9/', '_newtab');
+		window.open('https://what-if.xkcd.com/9/', '_blank');
     } else if (cmd_args == 'me' || cmd_args == 'oneself' || cmd_args == 'myself') {
         terminal.print('You are who you choose to be. If you were asking about your physical location, I am not supposed to admit that I am tracking you.');
 		xkcdDisplay(terminal, 220);
@@ -5344,23 +5519,23 @@ TerminalShell.commands['file'] = function (terminal, path) {
     let item = getFsObject(absPath);
 
     if (!item) {
-        terminal.print(path + ": cannot open '" + path + "' (No such file or directory)");
-        return;
+        terminal.printError(path + ": cannot open '" + path + "' (No such file or directory)");
+        return 1;
     }
 
     let isRoot = (item === Filesystem);
 
     if (isRoot || item.type === 'dir') {
-        terminal.print(path + ': directory');
+        terminal.printText(path + ': directory');
     } else if (item.type === 'link') {
-        terminal.print(path + ': symbolic link to ' + (item.url || '?'));
+        terminal.printText(path + ': symbolic link to ' + (item.url || '?'));
     } else if (item.type === 'exec') {
         // Almost every BIN_FS entry already carries a bracketed ELF
         // description -- reuse it rather than inventing a second one.
         let desc = typeof item.contents === 'string' ? item.contents.replace(/^\[|\]$/g, '') : 'ELF 64-bit LSB executable, x86-64';
-        terminal.print(path + ': ' + desc);
+        terminal.printText(path + ': ' + desc);
     } else {
-        terminal.print(path + ': ASCII text');
+        terminal.printText(path + ': ASCII text');
     }
 };
 
@@ -5373,7 +5548,7 @@ TerminalShell.commands['finger'] = function (terminal, name) {
     }
 
     if (!UserGroups.isKnownUser(name)) {
-        terminal.print('finger: ' + name + ': no such user.');
+        terminal.printError('finger: ' + name + ': no such user.');
         return;
     }
 
@@ -5410,11 +5585,11 @@ TerminalShell.commands['finger'] = function (terminal, name) {
 };
 
 TerminalShell.commands['flappy'] = TerminalShell.commands['flappybird'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/flappybird/', '_newtab')
+	window.open('https://enderandrew.com/flappybird/', '_blank')
 };
 
 TerminalShell.commands['flare'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/flare/', '_newtab');
+	window.open('https://enderandrew.com/flare/', '_blank');
 };
 
 TerminalShell.commands['fmt'] = function (terminal, nick) {
@@ -5429,7 +5604,7 @@ TerminalShell.commands['fold'] = function (terminal, nick) {
 
 TerminalShell.commands['font'] = TerminalShell.commands['fonts'] = function (terminal, nick) {
 	terminal.print('Did you know that XKCD even has its own font?');
-	window.open('https://github.com/dummy-index/xkcd-font/tree/brushup', '_newtab');
+	window.open('https://github.com/dummy-index/xkcd-font/tree/brushup', '_blank');
 	// document.getElementById("body").style.fontFamily = "XKCD";
 	DOM.qs("#screen").style.fontFamily = "xkcd"
 };
@@ -5443,8 +5618,8 @@ TerminalShell.commands['format'] = function (terminal, nick) {
     if (this.sudo) {
         terminal.print('There will be none of that. Next think you know, you\'ll try to fdisk.');
         let halSound = new Audio('hal.mp3');
-        halSound.play();
-        DOM.qs('#screen').style.background = 'url(hal.jpg) center no-repeat';
+        playSound(halSound);
+        setScreenBackdrop('hal.jpg');
     } else {
         terminal.print('Must be root.');
     }
@@ -5460,7 +5635,7 @@ TerminalShell.commands['fortune'] = function (terminal, args) {
 
 TerminalShell.commands['foxsay'] = function (terminal, nick) {
     terminal.print('The Fox says Show Me the Carfax!. But in all serious, try cowsay instead.');
-    window.open('https://www.youtube.com/watch?v=TZXcVNb0Mmw', '_newtab');
+    window.open('https://www.youtube.com/watch?v=TZXcVNb0Mmw', '_blank');
 };
 
 TerminalShell.commands['free'] = function (terminal, nick) {
@@ -5522,7 +5697,7 @@ TerminalShell.commands['fuser'] = function (terminal, nick) {
 
 TerminalShell.commands['game'] = function (terminal, nick) {
     let gameSound = new Audio('game.mp3');
-    gameSound.play();
+    playSound(gameSound);
     terminal.print('There is a barely hidden Counter Strike game, but you have to look for it. Or try:');
     terminal.print('2048, adarkroom, arena5, asteroids, bitburner, bomberman, breakhack, breakout, brogue, cdogs, celeste, chip, defblade, dink-smallwood, dinorun, doom, duke2, emulators, flappybird, flare, find kitten, global-thermonuclear-war, haxima, hcl, hoverboard, hurrican, infocom, jazz2, jezzball, keen, lbreakouthd, life, mario, megamario, megazeux, minesector, mirrormagic, nethack, neverball, neverputt, opengolf, pacman, pinball, pipe-dream, pong, prince, progressquest, quake, racer, raptor, red-alert, rocks-n-diamonds, rodent, skifree, smr, sonic1, sonic2, starfighter, supertux, tetris, tiberian-dawn, wipeout, wolfenstein, vectoroids, zzt');
 };
@@ -5581,7 +5756,7 @@ TerminalShell.commands['goto'] = function (terminal, subcmd) {
 };
 
 TerminalShell.commands['gopher'] = function (terminal, nick) {
-    window.open('https://www.youtube.com/watch?v=etpHKueh6S0', '_newtab');
+    window.open('https://www.youtube.com/watch?v=etpHKueh6S0', '_blank');
 };
 
 TerminalShell.commands['google'] = function (terminal, nick) {
@@ -5610,7 +5785,7 @@ TerminalShell.commands['google'] = function (terminal, nick) {
 		xkcdDisplay(terminal, 927);
     } else if (cmd_args.includes("chrome")) {
         terminal.print('Installing Chrome extension.');
-		window.open('https://chrome.google.com/webstore/detail/xkcd-substitutions/jkgogmboalmaijfgfhfepckdgjeopfhk?hl=en', '_newtab');
+		window.open('https://chrome.google.com/webstore/detail/xkcd-substitutions/jkgogmboalmaijfgfhfepckdgjeopfhk?hl=en', '_blank');
     } else if (cmd_args.includes("chromebook")) {
         terminal.print('You have a light-weight and low-cost Chromebook. It is almost immediately obsolete and unsupported..');
 		xkcdDisplay(terminal, 1891);
@@ -5619,10 +5794,10 @@ TerminalShell.commands['google'] = function (terminal, nick) {
 		xkcdDisplay(terminal, 2180);
     } else if (cmd_args.includes("drive") || cmd_args.includes("one")) {
         terminal.print('Guess what we have on Google Drive.');
-		window.open('https://docs.google.com/spreadsheets/d/1jkY0U7glynuRJ5LnvEYU4CK2mUmi_3cVR6R4v8rmrdw/htmlview', '_newtab');
+		window.open('https://docs.google.com/spreadsheets/d/1jkY0U7glynuRJ5LnvEYU4CK2mUmi_3cVR6R4v8rmrdw/htmlview', '_blank');
     } else if (cmd_args.includes("earth")) {
         terminal.print('Google found one result for Earth. Apparently they haven\'t tapped into the multiverse yet.');
-		window.open('https://docs.google.com/spreadsheets/d/1jkY0U7glynuRJ5LnvEYU4CK2mUmi_3cVR6R4v8rmrdw/htmlview', '_newtab');
+		window.open('https://docs.google.com/spreadsheets/d/1jkY0U7glynuRJ5LnvEYU4CK2mUmi_3cVR6R4v8rmrdw/htmlview', '_blank');
     } else if (cmd_args.includes("finance")) {
         terminal.print('I have taken the liberty of liquidating your assets and putting it all into Dogecoin.');
 		xkcdDisplay(terminal, 2267);
@@ -5634,14 +5809,14 @@ TerminalShell.commands['google'] = function (terminal, nick) {
 		xkcdDisplay(terminal, 1279);
     } else if (cmd_args.includes("fonts")) {
         terminal.print('Did you know that XKCD even has its own font?');
-		window.open('https://github.com/dummy-index/xkcd-font/tree/brushup', '_newtab');
+		window.open('https://github.com/dummy-index/xkcd-font/tree/brushup', '_blank');
 	} else if (cmd_args.includes("gmail")) {
         terminal.print('I have auto-responded to all of your incoming mail.');
 		xkcdDisplay(terminal, 1279);
 	} else if (cmd_args.includes("groups")) {
         terminal.print('Groups would really be great without all the people. I prefer groups of Tamagotchis.');
 		xkcdDisplay(terminal, 1546);
-		window.open('http://tamahive.spritesserver.nl/', '_newtab');
+		window.open('http://tamahive.spritesserver.nl/', '_blank');
 	} else if (cmd_args.includes("home") || cmd_args.includes("nest")) {
         terminal.print('Convenience or a security nightmare? You decide.');
 		xkcdDisplay(terminal, 1966);
@@ -5669,16 +5844,16 @@ TerminalShell.commands['google'] = function (terminal, nick) {
     } else if (cmd_args.includes("tv") || cmd_args.includes("youtube")) {
         terminal.print('Never read the YouTube comments.');
 		xkcdDisplay(terminal, 481);		
-		window.open('https://blog.xkcd.com/2008/10/08/youtube-audio-preview/', '_newtab');
+		window.open('https://blog.xkcd.com/2008/10/08/youtube-audio-preview/', '_blank');
     } else {
-        //terminal.print(DOM.el('<iframe src="https://lmgtfy.com/?q=' + cmd_name + '" height="600" width="800" scrolling="no" frameborder="0" aling="center"></iframe>'));
-		//terminal.print(DOM.el('<iframe src="./iframe.php?=url=https://lmgtfy.com/?q=' + cmd_name + '" height="600" width="800" scrolling="no" frameborder="0" aling="center"></iframe>'));
-		terminal.print(DOM.el('<iframe src="https://pierrepapierciseaux.net/.skynet/?lang=en&q=' + cmd_name + '" height="600" width="800" scrolling="no" frameborder="0" aling="center"></iframe>'));
+        //terminal.print(DOM.el('<iframe src="https://lmgtfy.com/?q=' + encodeURIComponent(cmd_args.join(' ')) + '" height="600" width="800" scrolling="no" frameborder="0" aling="center"></iframe>'));
+		//terminal.print(DOM.el('<iframe src="./iframe.php?=url=https://lmgtfy.com/?q=' + encodeURIComponent(cmd_args.join(' ')) + '" height="600" width="800" scrolling="no" frameborder="0" aling="center"></iframe>'));
+		terminal.print(DOM.el('<iframe src="https://pierrepapierciseaux.net/.skynet/?lang=en&q=' + encodeURIComponent(cmd_args.join(' ')) + '" height="600" width="800" scrolling="no" frameborder="0" aling="center"></iframe>'));
     }
 };
 
 TerminalShell.commands['gpg'] = TerminalShell.commands['base64'] = function (terminal, nick) {
-    window.open('https://enderandrew.com/sekrit/adobe-crossword/', '_newtab');
+    window.open('https://enderandrew.com/sekrit/adobe-crossword/', '_blank');
 	xkcdDisplay(terminal, 1286);
 };
 
@@ -5696,29 +5871,32 @@ TerminalShell.commands['grep'] = TerminalShell.commands['egrep'] = TerminalShell
     let input = getFilterInput(filenameArg);
 
     if (input !== null) {
+        let matched = false;
         input.forEach(function (line) {
             if (line.includes(term)) {
-                terminal.print(line.replace(term, '<span style="color:red">' + term + '</span>'));
+                matched = true;
+                // Escape the line, then highlight every match in it.
+                terminal.print(line.split(term).map(escapeHtml).join('<span style="color:red">' + escapeHtml(term) + '</span>'));
             }
         });
-        return;
+        return matched;
     }
 
     // No real file or pipe — fall back to searching filenames, same as
     // this command always did for a bare pattern.
     let files = Object.keys(TerminalShell.pwd);
     let matches = files.filter(function(f) { 
-        return f.includes(term) && f !== 'enter' && f !== 'fs' && f !== 'type';
+        return f.includes(term);
     });
 
     if (matches.length > 0) {
         // Highlight the matched term (optional visual flair)
         matches.forEach(function(m) {
-            let highlighted = m.replace(term, '<span style="color:red">' + term + '</span>');
-            terminal.print(highlighted);
+            terminal.print(m.split(term).map(escapeHtml).join('<span style="color:red">' + escapeHtml(term) + '</span>'));
         });
     }
-    // If no matches, grep is typically silent
+    // If no matches, grep is silent and fails, as real grep does.
+    return matches.length > 0;
 };
 
 TerminalShell.commands['grok'] = function (terminal, nick) {
@@ -5742,7 +5920,7 @@ TerminalShell.commands['groups'] = function (terminal, name) {
     }
 
     if (!UserGroups.isKnownUser(name)) {
-        terminal.print('groups: \u2018' + name + '\u2019: no such user');
+        terminal.printError('groups: \u2018' + name + '\u2019: no such user');
         return;
     }
 
@@ -5757,8 +5935,9 @@ TerminalShell.commands['groups'] = function (terminal, name) {
 };
 
 TerminalShell.commands['h2g2'] = function (terminal, nick) {
+    // Was pointed at lurking.html; the page name follows the old xs4all one.
     //terminal.print(DOM.el('<iframe name="h2g2" width=640 height=480 allowtransparency=true frameborder=1 scrolling=no src="https://pot.home.xs4all.nl/infocom/hgg.html"></iframe>'));
-	terminal.print(DOM.el('<iframe src="https://enderandrew.com/if/lurking.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+	terminal.print(DOM.el('<iframe src="https://enderandrew.com/if/hgg.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
 };
 
 TerminalShell.commands['hack'] = function (terminal, nick) {
@@ -5771,18 +5950,18 @@ TerminalShell.commands['hash'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['haxima'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/haxima', '_newtab');
+	window.open('https://enderandrew.com/haxima', '_blank');
 };
 
 TerminalShell.commands['hcl'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/hcl', '_newtab');
+	window.open('https://enderandrew.com/hcl', '_blank');
 };
 
 
 TerminalShell.commands['hddtemp'] = TerminalShell.commands['sensors'] = TerminalShell.commands['lm-sensors'] = function (terminal, nick) {
 	terminal.print('Using spacebar heaters to keep my apartment warm.');
 	xkcdDisplay(terminal, 1172);
-	window.open('https://github.com/elesiuta/spacebarheating', '_newtab');
+	window.open('https://github.com/elesiuta/spacebarheating', '_blank');
 };
 
 TerminalShell.commands['head'] = function (terminal) {
@@ -5801,7 +5980,7 @@ TerminalShell.commands['head'] = function (terminal) {
         xkcdDisplay(terminal, 584);
         return;
     }
-    input.slice(0, n).forEach(function (line) { terminal.print(line); });
+    input.slice(0, n).forEach(function (line) { printTextLine(terminal, line); });
 };
 
 // --- Command reference for `sudo help` -------------------------------
@@ -6014,7 +6193,7 @@ TerminalShell.commands['help'] = function (terminal, nick) {
         pageThroughCommands(terminal, HELP_COMMAND_LIST);
     } else {
         let helpSound = new Audio('help.mp3');
-        helpSound.play();
+        playSound(helpSound);
         terminal.print('You thought I\'d help you? A help system would be like a cheat code. You have to be more clever than that.');
         terminal.print('...oh, fine. Since you asked so nicely.');
         if (typeof RASTLEY_FS !== 'undefined' && RASTLEY_FS['new-song.txt']) {
@@ -6056,7 +6235,7 @@ TerminalShell.commands['history'] = function (terminal, args) {
 	}
 
 	terminal.print('If you really want to revisit history, I will open it in another window.');
-	window.open('http://geekwagon.net/projects/xkcd1190/', '_newtab');
+	window.open('http://geekwagon.net/projects/xkcd1190/', '_blank');
 };
 
 TerminalShell.commands['hostname'] = function (terminal, nick) {
@@ -6064,7 +6243,7 @@ TerminalShell.commands['hostname'] = function (terminal, nick) {
     cmd_args.shift(); // terminal
 	let cmd_num = +cmd_args;
     if (cmd_args=='') {
-        terminal.print('ender.enderandrew.com');
+        terminal.print('enderconsole');
     } else {
         if (cmd_args.includes('help') || cmd_args.includes('-h') || cmd_args.includes('--help')) {
 			terminal.print('Usage: hostname                                 display host name');
@@ -6084,9 +6263,11 @@ TerminalShell.commands['hostname'] = function (terminal, nick) {
 			terminal.print('   Unless you are using bind or NIS for host lookups you can change the');
 			terminal.print('   FQDN (Fully Qualified Domain Name) and the DNS domain name (which is');
 			terminal.print('   part of the FQDN) in the /etc/hosts file.');
-		} else if (cmd_args.includes('-a') || cmd_args.includes('-s')) {
+		} else if (cmd_args.includes('-a')) {
 			terminal.print('ender');
-		} else if (cmd_args.includes('-A') || cmd_args.includes('-f') || cmd_args.includes('-fdqn') || cmd_args.includes('--long')) {
+		} else if (cmd_args.includes('-s')) {
+			terminal.print('enderconsole');
+		} else if (cmd_args.includes('-A') || cmd_args.includes('-f') || cmd_args.includes('--fqdn') || cmd_args.includes('--long')) {
 			terminal.print('ender.enderandrew.com');
 		} else if (cmd_args.includes('-d')) {
 			terminal.print('enderandrew.com');
@@ -6101,11 +6282,11 @@ TerminalShell.commands['hostname'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['hoverboard'] = function (terminal, nick) {
-	window.open('https://xkcd.com/1608', '_newtab');
+	window.open('https://xkcd.com/1608', '_blank');
 };
 
 TerminalShell.commands['hurrican'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/hurrican/', '_newtab');
+	window.open('https://enderandrew.com/hurrican/', '_blank');
 };
 
 TerminalShell.commands['iconv'] = function (terminal, nick) {
@@ -6129,7 +6310,7 @@ TerminalShell.commands['id'] = function (terminal, name) {
     }
 
     if (!UserGroups.isKnownUser(name)) {
-        terminal.print('id: \u2018' + name + '\u2019: no such user');
+        terminal.printError('id: \u2018' + name + '\u2019: no such user');
         return;
     }
 
@@ -6196,15 +6377,15 @@ TerminalShell.commands['initctl'] = function (terminal) {
              let proc = ProcessManager.find(targetService);
              
              if (!proc) {
-                 terminal.print('initctl: Unknown job: ' + targetService);
+                 terminal.printError('initctl: Unknown job: ' + targetService);
                  return;
              }
 
              // --- JOKE TRIGGERS ---
              if (proc.name === 'skynet') {
                 let halSound = new Audio('hal.mp3');
-                halSound.play();
-                DOM.qs('#screen').style.background = 'url(hal.jpg) center no-repeat';
+                playSound(halSound);
+                setScreenBackdrop('hal.jpg');
                 xkcdDisplay(terminal, 1046);
                 return; 
             }
@@ -6241,7 +6422,7 @@ TerminalShell.commands['initctl'] = function (terminal) {
 TerminalShell.commands['instagram'] = function (terminal, nick) {
     terminal.print('Grandmas take time.');
 	xkcdDisplay(terminal, 2366);
-	window.open('https://www.instagram.com/xkcd/', '_newtab');
+	window.open('https://www.instagram.com/xkcd/', '_blank');
 };
 
 TerminalShell.commands['install'] = function (terminal, nick) {
@@ -6255,11 +6436,11 @@ TerminalShell.commands['ip'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['jazz2'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/jazz2', '_newtab');
+	window.open('https://enderandrew.com/jazz2', '_blank');
 };
 
 TerminalShell.commands['jezzball'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/jezzball', '_newtab');
+	window.open('https://enderandrew.com/jezzball', '_blank');
 };
 
 TerminalShell.commands['jobs'] = function (terminal, nick) {
@@ -6281,7 +6462,7 @@ TerminalShell.commands['journalctl'] = TerminalShell.commands['skynet'] = functi
 };
 
 TerminalShell.commands['keen'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/keen/', '_newtab');
+	window.open('https://enderandrew.com/keen/', '_blank');
 };
 
 TerminalShell.commands['kill'] = TerminalShell.commands['pkill'] = function (terminal) {
@@ -6315,7 +6496,7 @@ TerminalShell.commands['kill'] = TerminalShell.commands['pkill'] = function (ter
     let proc = ProcessManager.find(target);
 
     if (!proc) {
-        terminal.print("kill: (" + target + ") - No such process");
+        terminal.printError("kill: (" + target + ") - No such process");
         return;
     }
 
@@ -6326,7 +6507,7 @@ TerminalShell.commands['kill'] = TerminalShell.commands['pkill'] = function (ter
 
     // Kill the process
     if (proc.state === 'stopped') {
-        terminal.print("kill: " + target + " is already stopped.");
+        terminal.printError("kill: " + target + " is already stopped.");
     } else {
         proc.state = 'stopped';
         terminal.print("[" + proc.pid + "] Terminated " + proc.name +
@@ -6371,7 +6552,7 @@ TerminalShell.commands['killall'] = function (terminal) {
     var matches = ProcessManager.services.filter(function (p) { return p.name === target; });
 
     if (!matches.length) {
-        terminal.print('killall: ' + target + ': no process found');
+        terminal.printError('killall: ' + target + ': no process found');
         return;
     }
 
@@ -6399,7 +6580,7 @@ TerminalShell.commands['klist'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['lbreakouthd'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/lbreakouthd/', '_newtab');
+	window.open('https://enderandrew.com/lbreakouthd/', '_blank');
 };
 
 TerminalShell.commands['leather'] = function (terminal, nick) {
@@ -6421,7 +6602,7 @@ TerminalShell.commands['less'] = function (terminal, arg) {
         // Piped into another command / heading to a redirect — like real
         // less when its own stdout isn't a terminal, just act like cat
         // instead of trying to page non-interactively.
-        input.forEach(function (line) { terminal.print(line); });
+        input.forEach(function (line) { printTextLine(terminal, line); });
         return;
     }
 
@@ -6440,7 +6621,7 @@ TerminalShell.commands['let'] = function (terminal, nick) {
 
 TerminalShell.commands['life'] = function (terminal, nick) {
 	terminal.print("I'm, I'm simply saying that life, uh... finds a way.");
-	window.open('https://enderandrew.com/life', '_newtab');
+	window.open('https://enderandrew.com/life', '_blank');
 };
 
 TerminalShell.commands['linkedin'] = function (terminal, nick) {
@@ -6463,8 +6644,7 @@ TerminalShell.commands['local'] = function (terminal, nick) {
 
 TerminalShell.commands['logout'] = TerminalShell.commands['exit'] = TerminalShell.commands['quit'] = function (terminal, nick) {
     terminal.print('Bye.');
-    DOM.qsa('#prompt, #cursor').forEach(DOM.hide);
-    terminal.promptActive = false;
+    Terminal.lock();
 };
 
 TerminalShell.commands['lpr'] = TerminalShell.commands['lpc'] = TerminalShell.commands['lprint'] = TerminalShell.commands['lprintd'] = TerminalShell.commands['lprintq'] = TerminalShell.commands['lprm'] = function (terminal, nick) {
@@ -6473,7 +6653,7 @@ TerminalShell.commands['lpr'] = TerminalShell.commands['lpc'] = TerminalShell.co
 
 TerminalShell.commands['lsattr'] = function (terminal, nick) {
 	terminal.print('List attributes? This is what XKCD is all about.');
-    window.open('https://xkcd.com/about/', '_newtab');
+    window.open('https://xkcd.com/about/', '_blank');
 };
 
 TerminalShell.commands['lsblk'] = function (terminal, nick) {
@@ -6564,10 +6744,10 @@ TerminalShell.commands['make'] = function (terminal, nick) {
         terminal.print('Switching from waterfall to agile development.');
     } else if (cmd_args.join(' ') == 'it rain' || cmd_args == 'rain') {
         terminal.print('Canada does not have dollar bills. Do they throw dollar coins at erotic dancers and make it hail?');
-		window.open('https://what-if.xkcd.com/12/', '_newtab');
+		window.open('https://what-if.xkcd.com/12/', '_blank');
 	} else if (cmd_args.includes('love')) {
         terminal.print('I put on my robe and wizard hat.');
-		window.open('http://www.megalomaniac.com/%7Eandrew/funny/bloodcyber.html', '_newtab');
+		window.open('http://www.megalomaniac.com/%7Eandrew/funny/bloodcyber.html', '_blank');
 	} else if (cmd_args.includes('magic')) {
         terminal.print('I can\'t afford ILM. But there is magic all around us.');
 		xkcdDisplay(terminal, 2904);
@@ -6596,7 +6776,7 @@ TerminalShell.commands['make'] = function (terminal, nick) {
 	} else if (cmd_args.includes('sense')) {
         terminal.print('I will try to explain it in a way you can understand.');
 		xkcdDisplay(terminal, 469);
-		window.open('https://simple.wikipedia.org/wiki/Main_Page', '_newtab');
+		window.open('https://simple.wikipedia.org/wiki/Main_Page', '_blank');
 	} else if (cmd_args.includes('shift')) {
         terminal.print('I am always flying by the seat of my pants.');
 		xkcdDisplay(terminal, 469);
@@ -6629,7 +6809,7 @@ TerminalShell.commands['mapfile'] = function (terminal, nick) {
 
 TerminalShell.commands['mario'] = function (terminal, nick) {
 	xkcdDisplay(terminal, 2189);
-	window.open('https://enderandrew.com/mario/', '_newtab');
+	window.open('https://enderandrew.com/mario/', '_blank');
 };
 
 TerminalShell.commands['matrix'] = TerminalShell.commands['cmatrix'] = function (terminal, nick) {
@@ -6637,40 +6817,92 @@ TerminalShell.commands['matrix'] = TerminalShell.commands['cmatrix'] = function 
 };
 
 TerminalShell.commands['megamario'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/megamario/', '_newtab');
+	window.open('https://enderandrew.com/megamario/', '_blank');
 };
 
 TerminalShell.commands['megazeux'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/megazeux', '_newtab');
+	window.open('https://enderandrew.com/megazeux', '_blank');
 };
 
 TerminalShell.commands['minesector'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/minesector/', '_newtab');
+	window.open('https://enderandrew.com/minesector/', '_blank');
 };
 
 TerminalShell.commands['mirrormagic'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/mirrormagic/', '_newtab');
+	window.open('https://enderandrew.com/mirrormagic/', '_blank');
 };
 
-TerminalShell.commands['mkdir'] = function (terminal, name, nick) {
-    if (!name) {
-        terminal.print('mkdir: missing operand');
-        return;
-    }
-    if (TerminalShell.pwd[name]) {
-        terminal.print('mkdir: cannot create directory \'' + name + '\': File exists');
-        return;
-    }
-    
-    // Create the directory object in memory
-    TerminalShell.pwd[name] = {
-        type: 'dir',
-        fs: {}, // Empty object for sub-files
-        enter: function() {
-            // Because your 'cd' command handles the traversal now, 
-            // we just need the 'fs' property to exist.
+
+// Hook for `>`/`>>` in cli.js, so redirect targets resolve like any path.
+TerminalShell.resolveWriteTarget = function (path) {
+    let loc = resolveParentDir(path);
+    return loc ? { dir: loc.dir, name: loc.name } : null;
+};
+
+function fsOwn(dir, name) {
+    return Object.prototype.hasOwnProperty.call(dir, name) ? dir[name] : undefined;
+}
+
+function cmdFlags(args) {
+    let flags = {};
+    let operands = [];
+    let endOfFlags = false;
+    args.forEach(function (a) {
+        if (typeof a !== 'string' || a === '') return;
+        if (!endOfFlags && a === '--') { endOfFlags = true; return; }
+        if (!endOfFlags && a.charAt(0) === '-' && a.length > 1) {
+            a.replace(/^-+/, '').split('').forEach(function (ch) { flags[ch] = true; });
+        } else {
+            operands.push(a);
         }
-    };
+    });
+    return { flags: flags, operands: operands };
+}
+
+TerminalShell.commands['mkdir'] = function (terminal) {
+    let parsed = cmdFlags(Array.prototype.slice.call(arguments, 1));
+    let parents = !!parsed.flags['p'];
+    if (!parsed.operands.length) {
+        terminal.printError('mkdir: missing operand');
+        return false;
+    }
+    let ok = true;
+    parsed.operands.forEach(function (name) {
+        if (parents) {
+            // mkdir -p: create every missing level, quietly accept existing dirs.
+            let abs = resolvePathString(getPwd() || '/', name);
+            let dir = Filesystem;
+            let parts = abs.split('/').filter(Boolean);
+            for (let i = 0; i < parts.length; i++) {
+                let part = parts[i];
+                let entry = fsOwn(dir, part);
+                if (entry === undefined) {
+                    if (!isCreatableEntryName(part)) { terminal.printError("mkdir: cannot create directory '" + name + "': Invalid argument"); ok = false; return; }
+                    entry = dir[part] = dirFile(part, {});
+                } else if (!(entry && entry.type === 'dir' && entry.fs)) {
+                    terminal.printError("mkdir: cannot create directory '" + name + "': Not a directory");
+                    ok = false;
+                    return;
+                }
+                dir = entry.fs;
+            }
+            return;
+        }
+        let loc = resolveParentDir(name);
+        if (!loc) {
+            terminal.printError("mkdir: cannot create directory '" + name + "': No such file or directory");
+            ok = false;
+        } else if (fsOwn(loc.dir, loc.name) !== undefined) {
+            terminal.printError("mkdir: cannot create directory '" + name + "': File exists");
+            ok = false;
+        } else if (!isCreatableEntryName(loc.name)) {
+            terminal.printError("mkdir: cannot create directory '" + name + "': Invalid argument");
+            ok = false;
+        } else {
+            loc.dir[loc.name] = dirFile(loc.name, {});
+        }
+    });
+    return ok;
 };
 
 TerminalShell.commands['mkfifo'] = function (terminal, nick) {
@@ -6806,63 +7038,71 @@ TerminalShell.commands['mv'] = function (terminal) {
     terminal.print("Movin' on up, to the east side...");
     if (typeof xkcdDisplay === 'function') xkcdDisplay(terminal, 466);
 
-    if (args.length < 2) {
-        terminal.print("mv: missing operand");
-        return;
+    let operands = cmdFlags(args).operands;
+    if (operands.length < 2) {
+        terminal.printError("mv: missing file operand");
+        return false;
     }
 
-    let sourcePath = args[0];
-    let destPath = args[1];
+    let sourcePath = operands[0];
+    let destPath = operands[1];
 
-    // Source Validation
-    let sourceInfo = getParentDirAndName(sourcePath);
-    // Note: Source parent MUST be valid for us to delete from it
-    if (!sourceInfo.parentObj) {
-        terminal.print("mv: cannot stat '" + sourcePath + "': No such file or directory");
-        return;
+    let src = resolveParentDir(sourcePath);
+    let sourceObj = src ? fsOwn(src.dir, src.name) : undefined;
+    if (!src || sourceObj === undefined) {
+        terminal.printError("mv: cannot stat '" + sourcePath + "': No such file or directory");
+        return false;
     }
 
-    let sourceParentFs = sourceInfo.parentObj.fs || sourceInfo.parentObj;
-    let sourceObj = sourceParentFs[sourceInfo.name];
-
-    if (!sourceObj) {
-        terminal.print("mv: cannot stat '" + sourcePath + "': No such file or directory");
-        return;
-    }
-
-    // Destination Validation
     let currentPath = getPwd() || '/';
     let absDest = resolvePathString(currentPath, destPath);
     let destObj = getFsObject(absDest);
 
-    let targetDir, targetName;
-
-    if (destObj && destObj.type === 'dir') {
-        targetDir = destObj.fs || destObj;
-        targetName = sourceInfo.name;
+    let targetDir, targetName, targetPath;
+    if (destObj === Filesystem || (destObj && destObj.type === 'dir' && destObj.fs)) {
+        // Moving INTO a directory keeps the source's name.
+        targetPath = (absDest === '/' ? '' : absDest) + '/' + src.name;
+        let dst = resolveParentDir(targetPath);
+        if (!dst) { terminal.printError('mv: cannot move to ' + targetPath + ': ' + (TerminalShell.resolveError || 'No such file or directory')); return 1; }
+        targetDir = dst.dir;
+        targetName = dst.name;
     } else {
-        let destInfo = getParentDirAndName(destPath);
-        
-        // FIX: Allow Root or Dir
-        let isDir = (destInfo.parentObj.type === 'dir') || (destInfo.parentObj === Filesystem);
-        
-        if (!destInfo.parentObj || !isDir) {
-            terminal.print("mv: cannot move '" + destPath + "': No such file or directory");
-            return;
+        let dst = resolveParentDir(destPath);
+        if (!dst) {
+            terminal.printError("mv: cannot move '" + sourcePath + "' to '" + destPath + "': No such file or directory");
+            return false;
         }
-        targetDir = destInfo.parentObj.fs || destInfo.parentObj;
-        targetName = destInfo.name;
+        targetDir = dst.dir;
+        targetName = dst.name;
+        targetPath = dst.absPath;
     }
 
-    // Execute Move
+    if (targetDir === src.dir && targetName === src.name) {
+        terminal.printError("mv: '" + sourcePath + "' and '" + destPath + "' are the same file");
+        return false;
+    }
+    if (sourceObj && sourceObj.type === 'dir' && (targetPath + '/').indexOf(src.absPath + '/') === 0) {
+        terminal.printError("mv: cannot move '" + sourcePath + "' to a subdirectory of itself, '" + destPath + "'");
+        return false;
+    }
+    if (!isCreatableEntryName(targetName)) {
+        terminal.printError("mv: cannot move '" + sourcePath + "' to '" + destPath + "': Invalid argument");
+        return false;
+    }
+    let existing = fsOwn(targetDir, targetName);
+    if (existing && existing.type === 'dir' && !(sourceObj && sourceObj.type === 'dir')) {
+        terminal.printError("mv: cannot overwrite directory '" + destPath + "' with non-directory");
+        return false;
+    }
+
     targetDir[targetName] = sourceObj;
-    delete sourceParentFs[sourceInfo.name];
+    delete src.dir[src.name];
 };
 
 TerminalShell.commands['msn'] = TerminalShell.commands['bing'] = function (terminal, nick) {
     let halSound = new Audio('hal.mp3');
-    halSound.play();
-    DOM.qs('#screen').style.background = 'url(hal.jpg) center no-repeat';
+    playSound(halSound);
+    setScreenBackdrop('hal.jpg');
 };
 
 TerminalShell.commands['myspace'] = function (terminal, nick) {
@@ -6870,45 +7110,57 @@ TerminalShell.commands['myspace'] = function (terminal, nick) {
 	xkcdDisplay(terminal, 256);
 };
 
-TerminalShell.commands['nano'] = TerminalShell.commands['emacs'] = TerminalShell.commands['pico'] = TerminalShell.commands['vi'] = TerminalShell.commands['vim'] = function (terminal, args) {
+TerminalShell.commands['nano'] = TerminalShell.commands['emacs'] = TerminalShell.commands['pico'] = TerminalShell.commands['vi'] = TerminalShell.commands['vim'] = function (terminal) {
     // 1. Argument Parsing & Safety
     var args = Array.prototype.slice.call(arguments).slice(1);
     let filename = args[0];
     
     if (!DOM.qs('#nano-overlay')) {
-        terminal.print("Error: Editor HTML overlay not found. Check index.html.");
-        return;
+        terminal.printError("Error: Editor HTML overlay not found. Check index.html.");
+        return 1;
     }
 
     if (!filename) {
-        terminal.print("nano: missing filename");
-        return;
+        terminal.printError("nano: missing filename");
+        return 1;
     }
 
     // 2. Resolve Path
     let currentPath = getPwd() || '/';
-    let destInfo = getParentDirAndName(filename);
+    let absoluteFile = resolvePathString(currentPath, filename);
+    if (TerminalShell.checkFileRead && getFsObject(absoluteFile) && !TerminalShell.checkFileRead(absoluteFile)) { terminal.printError('nano: ' + filename + ': Permission denied'); return 1; }
+    let destInfo = getParentDirAndName(absoluteFile);
     
     if (!destInfo.parentObj) {
-        terminal.print("nano: directory not found");
-        return;
+        terminal.printError("nano: directory not found");
+        return 1;
     }
 
     let targetDir = destInfo.parentObj.fs || destInfo.parentObj;
     let targetName = destInfo.name;
-    let existingFile = targetDir[targetName];
+    let existingFile = getFsObject(absoluteFile);
+    if (!isCreatableEntryName(targetName) || (!existingFile && !TerminalShell.resolveWriteTarget(absoluteFile))) { terminal.printError("nano: cannot open " + filename); return 1; }
 
     // 3. Prepare Content
     let initialContent = "";
     if (existingFile) {
-        if (existingFile.type === 'text') {
+        if (existingFile.type === 'dir') {
+            terminal.printError("nano: " + filename + " is a directory");
+            return 1;
+        } else if (typeof existingFile.content === 'string') {
+            // Accept anything with real string content, regardless of
+            // its type tag. type:'text' vs type:'file' are used
+            // inconsistently across this codebase -- touch and output
+            // redirection both create new files tagged 'file', and the
+            // static filesystem has ~24 entries tagged 'file' that carry
+            // perfectly normal string content too. nano's own Ctrl+S
+            // save path (below) already normalizes everything it writes
+            // to type:'text' regardless of what it opened, which is what
+            // confirms 'file' was never a real "this is binary" marker.
             initialContent = existingFile.content;
-        } else if (existingFile.type === 'dir') {
-            terminal.print("nano: " + filename + " is a directory");
-            return;
         } else {
-            terminal.print("nano: " + filename + " is a binary file");
-            return;
+            terminal.printError("nano: " + filename + " is a binary file");
+            return 1;
         }
     }
 
@@ -6928,7 +7180,10 @@ TerminalShell.commands['nano'] = TerminalShell.commands['emacs'] = TerminalShell
     footerEl.innerHTML = originalFooter;
     textareaEl.value = initialContent;
     overlayEl.style.display = 'flex';
-    textareaEl.focus();
+    terminal.editorActive = true;
+    if(window.EnderTTY) EnderTTY.flush();
+    terminal.sticky.resetAll();
+    textareaEl.focus({preventScroll:true});
 
     // --- HELPER: Display Status Message ---
     let messageTimeout;
@@ -6947,35 +7202,42 @@ TerminalShell.commands['nano'] = TerminalShell.commands['emacs'] = TerminalShell
     }
     textareaEl._nanoKeyHandler = function(e) {
         let key = e.key.toLowerCase();
+        e.stopPropagation();
 
         // --- SAVE (Ctrl+S) ---
         if (e.ctrlKey && key === 's') {
             e.preventDefault(); 
             
-            if (existingFile) {
-                existingFile.content = textareaEl.value;
-                existingFile.type = 'text'; 
-            } else {
-                targetDir[targetName] = {
-                    type: 'text',
-                    content: textareaEl.value
-                };
+            if (!writeRedirectTarget(terminal, {file: absoluteFile, append: false}, [textareaEl.value])) {
+                nanoMessage(' [ Error writing file ] ', 3000);
+                return;
             }
-            
+            existingFile = getFsObject(absoluteFile);
+            if (TerminalShell.afterCommand) TerminalShell.afterCommand(terminal, 'nano save', 0);
+            if (window.EnderOS) EnderOS.persist.save();
+
             let oldHeader = headerEl.textContent;
             headerEl.textContent = " [ Wrote " + targetName + " ]";
             setTimeout(function() { headerEl.textContent = oldHeader; }, 1000);
         }
 
         // --- EXIT (Ctrl+X) ---
-        if (e.ctrlKey && key === 'x') {
+        if ((e.ctrlKey && key === 'x') || key === 'escape') {
             e.preventDefault();
+            clearTimeout(messageTimeout);
+            textareaEl.removeEventListener('keydown', textareaEl._nanoKeyHandler);
             DOM.hide(overlayEl);
             // FIX 1 (Result): .show() now works because we used .hide() earlier
             DOM.show(DOM.qs('#display'));
             DOM.show(DOM.qs('#bottomline'));
-            DOM.qs('#inputline').focus(); 
-            Terminal.updateInputDisplay(); 
+            terminal.editorActive = false;
+            textareaEl.blur();
+            terminal.sticky.resetAll();
+            var touch = navigator.maxTouchPoints > 0;
+            if(touch) DOM.qs('.clipboard').focus({preventScroll:true});
+            Terminal.updateInputDisplay();
+            function pin(){var scr=DOM.qs(terminal.config.select.screen);DOM.stopScroll(scr);scr.scrollTop=scr.scrollHeight;window.scrollTo(0,document.documentElement.scrollHeight);}
+            pin();requestAnimationFrame(function(){pin();requestAnimationFrame(pin);}); 
         }
 
         // --- PRINT (Ctrl+P) ---
@@ -7016,6 +7278,7 @@ TerminalShell.commands['nano'] = TerminalShell.commands['emacs'] = TerminalShell
         }
     };
     textareaEl.addEventListener('keydown', textareaEl._nanoKeyHandler);
+    terminal.closeEditor = function(){if(terminal.editorActive) textareaEl._nanoKeyHandler({key:'Escape',preventDefault:function(){},stopPropagation:function(){}});};
 };
 
 TerminalShell.commands['nc'] = function (terminal, nick) {
@@ -7060,7 +7323,7 @@ TerminalShell.commands['nes'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['nethack'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/BrowserHack/', '_newtab')
+	window.open('https://enderandrew.com/BrowserHack/', '_blank')
 };
 
 TerminalShell.commands['netflix'] = TerminalShell.commands['Netflix'] = function (terminal, nick) {
@@ -7087,11 +7350,11 @@ TerminalShell.commands['netstat'] = function (terminal, args) {
 };
 
 TerminalShell.commands['neverball'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/neverball/', '_newtab');
+	window.open('https://enderandrew.com/neverball/', '_blank');
 };
 
 TerminalShell.commands['neverputt'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/neverputt/', '_newtab');
+	window.open('https://enderandrew.com/neverputt/', '_blank');
 };
 
 TerminalShell.commands['nft'] = function (terminal, nick) {
@@ -7146,7 +7409,7 @@ TerminalShell.commands['op'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['opengolf'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/opengolf/', '_newtab');
+	window.open('https://enderandrew.com/opengolf/', '_blank');
 };
 
 TerminalShell.commands['pacman'] = TerminalShell.commands['pac-man'] = function (terminal, nick) {
@@ -7156,7 +7419,7 @@ TerminalShell.commands['pacman'] = TerminalShell.commands['pac-man'] = function 
 TerminalShell.commands['passwd'] = TerminalShell.commands['chpasswd'] = function (terminal, nick) {
     terminal.print('Your password? Sheesh! That\'s the kind of thing an idiot would have on his luggage! Instead of letting you pick a new one, I\'m just changing your password to "correcthorsebatterystaple".');
 	xkcdDisplay(terminal, 936);
-	window.open('https://enderandrew.com/sekrit/correcthorsebatterystaple/', '_newtab');
+	window.open('https://enderandrew.com/sekrit/correcthorsebatterystaple/', '_blank');
 };
 
 TerminalShell.commands['paste'] = function (terminal, nick) {
@@ -7184,11 +7447,11 @@ TerminalShell.commands['photoshop'] = TerminalShell.commands['Photoshops'] = fun
 };
 
 TerminalShell.commands['pinball'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/pinball/', '_newtab');
+	window.open('https://enderandrew.com/pinball/', '_blank');
 };
 
 TerminalShell.commands['pipe-dream'] = TerminalShell.commands['pipedream'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/pipe-dream/', '_newtab')
+	window.open('https://enderandrew.com/pipe-dream/', '_blank')
 };
 
 TerminalShell.commands['planetfall'] = function (terminal, nick) {
@@ -7206,7 +7469,7 @@ TerminalShell.commands['pointer'] = TerminalShell.commands['pointers'] = functio
 };
 
 TerminalShell.commands['pong'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/pong/', '_newtab');
+	window.open('https://enderandrew.com/pong/', '_blank');
 };
 
 TerminalShell.commands['popd'] = function (terminal, nick) {
@@ -7225,7 +7488,7 @@ TerminalShell.commands['pr'] = TerminalShell.commands['print'] = function (termi
 };
 
 TerminalShell.commands['prince'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/prince/', '_newtab');
+	window.open('https://enderandrew.com/prince/', '_blank');
 };
 
 TerminalShell.commands['printenv'] = function (terminal, nick) {
@@ -7271,6 +7534,7 @@ function applyPrintfFormat(fmt, args) {
             let esc = fmt[i + 1];
             if (esc === 'n') { out += '\n'; }
             else if (esc === 't') { out += '\t'; }
+            else if (esc === 'a') { out += '\x07'; }
             else if (esc === '\\') { out += '\\'; }
             else { out += esc; }
             i += 2;
@@ -7355,7 +7619,7 @@ TerminalShell.commands['printf'] = function (terminal, fmt) {
 };
 
 TerminalShell.commands['progressquest'] = TerminalShell.commands['ProgressQuest'] = TerminalShell.commands['progress-quest'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/ProgressQuest', '_newtab');
+	window.open('https://enderandrew.com/ProgressQuest', '_blank');
 };
 
 TerminalShell.commands['ps'] = function (terminal, args) {
@@ -7414,7 +7678,7 @@ TerminalShell.commands['python'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['quake'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/quake/', '_newtab');
+	window.open('https://enderandrew.com/quake/', '_blank');
 };
 
 
@@ -7424,15 +7688,15 @@ TerminalShell.commands['quota'] = TerminalShell.commands['quotacheck'] = Termina
 };
 
 TerminalShell.commands['racer'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/js-racer-turbo/', '_newtab');
+	window.open('https://enderandrew.com/js-racer-turbo/', '_blank');
 };
 
 TerminalShell.commands['raptor'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/raptor/', '_newtab');
+	window.open('https://enderandrew.com/raptor/', '_blank');
 };
 
 TerminalShell.commands['rcp'] = function (terminal, nick) {
-    window.open('https://www.youtube.com/watch?v=hUCyvw4w_yk', '_newtab');
+    window.open('https://www.youtube.com/watch?v=hUCyvw4w_yk', '_blank');
 };
 
 TerminalShell.commands['read'] = function (terminal, nick) {
@@ -7451,11 +7715,11 @@ TerminalShell.commands['readonly'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['red-alert'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/red-alert/', '_newtab');
+	window.open('https://enderandrew.com/red-alert/', '_blank');
 };
 
 TerminalShell.commands['reddit'] = function (terminal, nick) {
-	window.open('https://www.reddit.com/r/xkcd/', '_newtab');
+	window.open('https://www.reddit.com/r/xkcd/', '_blank');
 	xkcdDisplay(terminal, 1034);
 };
 
@@ -7479,9 +7743,11 @@ TerminalShell.commands['renice'] = function (terminal, nick) {
    timestamps. Kept separate from `reboot` so it's reusable (e.g. a
    fresh page load) without duplicating the text.
 */
-function playBootSequence(terminal, onDone, closingLine) {
+function playBootSequence(terminal, onDone, closingLine, skipMenu) {
+    if (!skipMenu && window.EnderOS && EnderOS.parody && EnderOS.parody.offerBoot(terminal, function () { playBootSequence(terminal,onDone,closingLine,true); })) return;
+    if(window.EnderOS&&EnderOS.parody&&EnderOS.parody.state.lastBootSelection==='memtest') closingLine=(closingLine||'Welcome to Ender Console.')+' Memtest: 640K tested, 0 simulated errors.';
     var bootSound = new Audio('boot.mp3');
-    bootSound.play();
+    playSound(bootSound);
 
     var lines = [
         ['0.000000', 'Linux version 6.9.1-ender (ehumperdinck@enderconsole) (gcc 13.2.0)'],
@@ -7523,7 +7789,7 @@ TerminalShell.commands['restart'] = TerminalShell.commands['reboot'] = function 
     if (this.sudo) {
         var screenEl = DOM.qs('#screen');
 
-        terminal.print('Broadcast message from ehumperdinck@ender');
+        terminal.print('Broadcast message from ehumperdinck@enderconsole');
         terminal.print();
         terminal.print('The system is going down for reboot NOW!');
         terminal.setWorking(false);
@@ -7536,18 +7802,24 @@ TerminalShell.commands['restart'] = TerminalShell.commands['reboot'] = function 
         setTimeout(function () {
             // Screen is hidden now (display:none) — safe to reset it unseen.
             terminal.clear();
-            screenEl.style.background = 'none';
+            setScreenBackdrop(null);
             screenEl.style.opacity = 1;
             screenEl.classList.remove('turn-off');
             DOM.show(screenEl);
             screenEl.classList.add('crt-turn-on');
 
-            screenEl.addEventListener('animationend', function () {
+            var rebooted = false;
+            function finishAnimation(e) {
+                if (e && e.target !== screenEl) return;
+                if (rebooted) return;
+                rebooted = true;
+                clearTimeout(animationTimer);
+                screenEl.removeEventListener('animationend', finishAnimation);
                 screenEl.classList.remove('crt-turn-on');
-                playBootSequence(terminal, function () {
-                    terminal.setPromptActive(true);
-                }, 'Welcome back.');
-            }, { once: true });
+                playBootSequence(terminal, function () { terminal.setPromptActive(true); }, 'Welcome back.');
+            }
+            var animationTimer = setTimeout(finishAnimation, 1500);
+            screenEl.addEventListener('animationend', finishAnimation);
         }, 500);
     } else {
         terminal.print('Must be root.');
@@ -7564,59 +7836,80 @@ TerminalShell.commands['rev'] = function (terminal, nick) {
 	xkcdDisplay(terminal, 168);
 };
 
-TerminalShell.commands['rm'] = function (terminal, name) {
-    // Basic rm implementation
+TerminalShell.commands['rm'] = function (terminal) {
     var args = Array.prototype.slice.call(arguments);
     args.shift(); // remove terminal arg
-    
+    let parsed = cmdFlags(args);
+    let recursive = !!(parsed.flags['r'] || parsed.flags['R']);
+    let force = !!parsed.flags['f'];
+
     // handle "rm -rf /" joke
-    if (args.includes('-rf') && args.includes('/')) {
+    if (recursive && parsed.operands.some(function (t) { return t === '/' || t === '/*'; })) {
         terminal.print("I'm sorry Dave, I'm afraid I can't do that.");
         let halSound = new Audio('hal.mp3');
-        halSound.play();
-        DOM.qs('#screen').style.background = 'url(hal.jpg) center no-repeat';
-        return;
+        playSound(halSound);
+        setScreenBackdrop('hal.jpg');
+        return false;
     }
 
-    let target = args[args.length -1]; // simplistic arg parsing
-
-    if (!TerminalShell.pwd[target]) {
-        terminal.print('rm: cannot remove \'' + target + '\': No such file or directory');
-    } else if (TerminalShell.pwd[target].type === 'dir' && !args.includes('-r') && !args.includes('-rf')) {
-        terminal.print('rm: cannot remove \'' + target + '\': Is a directory');
-    } else {
-        // Actually delete it from the object
-        delete TerminalShell.pwd[target];
+    if (!parsed.operands.length) {
+        if (force) return true;
+        terminal.printError('rm: missing operand');
+        return false;
     }
+
+    let ok = true;
+    parsed.operands.forEach(function (target) {
+        let loc = resolveParentDir(target);
+        let entry = loc ? fsOwn(loc.dir, loc.name) : undefined;
+        if (entry === undefined) {
+            if (!force) {
+                terminal.printError("rm: cannot remove '" + target + "': No such file or directory");
+                ok = false;
+            }
+        } else if (entry && entry.type === 'dir' && !recursive) {
+            terminal.printError("rm: cannot remove '" + target + "': Is a directory");
+            ok = false;
+        } else {
+            delete loc.dir[loc.name];
+        }
+    });
+    return ok;
 };
 
-TerminalShell.commands['rmdir'] = function (terminal, target) {
+TerminalShell.commands['rmdir'] = function (terminal) {
+    let targets = cmdFlags(Array.prototype.slice.call(arguments, 1)).operands;
     // No arguments: original joke stands.
-    if (!target) {
-        DOM.qs('#screen').style.background = 'url(Ermahgerd.jpg) center no-repeat';
+    if (!targets.length) {
+        setScreenBackdrop('Ermahgerd.jpg');
         terminal.print('erm dur? ermahgerd!');
         return;
     }
 
-    let entry = TerminalShell.pwd[target];
-
-    if (!entry) {
-        terminal.print("rmdir: failed to remove '" + target + "': No such file or directory");
-    } else if (entry.type !== 'dir') {
-        terminal.print("rmdir: failed to remove '" + target + "': Not a directory");
-    } else if (entry.fs && Object.keys(entry.fs).length > 0) {
-        terminal.print("rmdir: failed to remove '" + target + "': Directory not empty");
-    } else {
-        delete TerminalShell.pwd[target];
-    }
+    let ok = true;
+    targets.forEach(function (target) {
+        let loc = resolveParentDir(target);
+        let entry = loc ? fsOwn(loc.dir, loc.name) : undefined;
+        let fail = function (why) { terminal.printError("rmdir: failed to remove '" + target + "': " + why); ok = false; };
+        if (entry === undefined) {
+            fail('No such file or directory');
+        } else if (!(entry && entry.type === 'dir')) {
+            fail('Not a directory');
+        } else if (entry.fs && Object.keys(entry.fs).length > 0) {
+            fail('Directory not empty');
+        } else {
+            delete loc.dir[loc.name];
+        }
+    });
+    return ok;
 };
 
 TerminalShell.commands['rocks-n-diamonds'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/rocks-n-diamonds/', '_newtab');
+	window.open('https://enderandrew.com/rocks-n-diamonds/', '_blank');
 };
 
 TerminalShell.commands['rodent'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/rodents-revenge/', '_newtab');
+	window.open('https://enderandrew.com/rodents-revenge/', '_blank');
 };
 
 TerminalShell.commands['rsync'] = function (terminal, nick) {
@@ -7625,12 +7918,12 @@ TerminalShell.commands['rsync'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['rtfm'] = function (terminal, nick) {
-    window.open('./unixtoolbox.xhtml', '_newtab');
+    window.open('./unixtoolbox.xhtml', '_blank');
 };
 
 TerminalShell.commands['scp'] = function (terminal, nick) {
 	terminal.print('Copy will complete in 15 minutes. I mean 6 days. I mean 30 seconds...');
-    window.open('https://www.youtube.com/watch?v=-LkWKvMCzqA', '_newtab');
+    window.open('https://www.youtube.com/watch?v=-LkWKvMCzqA', '_blank');
 };
 
 TerminalShell.commands['service'] = function (terminal, name, action) {
@@ -7662,8 +7955,8 @@ TerminalShell.commands['service'] = function (terminal, name, action) {
     if ((name === 'skynet' || proc.pid === 1) && (action === 'stop' || action === 'restart')) {
         terminal.print("I'm sorry Dave, I'm afraid I can't do that.");
         let halSound = new Audio('hal.mp3');
-        halSound.play();
-        DOM.qs('#screen').style.background = 'url(hal.jpg) center no-repeat';
+        playSound(halSound);
+        setScreenBackdrop('hal.jpg');
         return;
     }
 
@@ -7742,7 +8035,7 @@ TerminalShell.commands['shibboleet'] = function (terminal, nick) {
 
 TerminalShell.commands['shutdown'] = TerminalShell.commands['poweroff'] = function (terminal, nick) {
     if (this.sudo) {
-        terminal.print('Broadcast message from ehumperdinck@ender');
+        terminal.print('Broadcast message from ehumperdinck@enderconsole');
         terminal.print();
         terminal.print('The system is going down for maintenance NOW!');
 		terminal.setWorking(false);
@@ -7759,7 +8052,7 @@ TerminalShell.commands['siri'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['skifree'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/skifree/', '_newtab');
+	window.open('https://enderandrew.com/skifree/', '_blank');
 };
 
 TerminalShell.commands['sl'] = function(terminal) {
@@ -7831,7 +8124,7 @@ TerminalShell.commands['sl'] = function(terminal) {
     animate();
 };
 TerminalShell.commands['smr'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/smr/', '_newtab');
+	window.open('https://enderandrew.com/smr/', '_blank');
 };
 
 TerminalShell.commands['snes'] = function (terminal, nick) {
@@ -7839,11 +8132,11 @@ TerminalShell.commands['snes'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['sonic1'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/sonic1/', '_newtab');
+	window.open('https://enderandrew.com/sonic1/', '_blank');
 };
 
 TerminalShell.commands['sonic2'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/sonic2/', '_newtab');
+	window.open('https://enderandrew.com/sonic2/', '_blank');
 };
 
 TerminalShell.commands['sorcerer'] = function (terminal, nick) {
@@ -7861,7 +8154,7 @@ TerminalShell.commands['sort'] = TerminalShell.commands['tsort'] = function (ter
     if (input === null) {
         terminal.print('There is a word in the multiverse in which this ia already sorted. Go there.');
         xkcdDisplay(terminal, 1185);
-        window.open('http://flanzendorfer.com/bogosort/', '_newtab');
+        window.open('http://flanzendorfer.com/bogosort/', '_blank');
         return;
     }
 
@@ -7869,7 +8162,7 @@ TerminalShell.commands['sort'] = TerminalShell.commands['tsort'] = function (ter
         return numeric ? (parseFloat(a) - parseFloat(b)) : a.localeCompare(b);
     });
     if (reverse) sorted.reverse();
-    sorted.forEach(function (line) { terminal.print(line); });
+    sorted.forEach(function (line) { printTextLine(terminal, line); });
 };
 
 TerminalShell.commands['spellbreaker'] = function (terminal, nick) {
@@ -7888,7 +8181,7 @@ TerminalShell.commands['starcross'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['starfighter'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/starfighter', '_newtab');
+	window.open('https://enderandrew.com/starfighter', '_blank');
 };
 
 TerminalShell.commands['stat'] = function (terminal, path) {
@@ -7896,7 +8189,7 @@ TerminalShell.commands['stat'] = function (terminal, path) {
 	if (!path) {
 		terminal.print('You want stats? Here you go.');
 		xkcdDisplay(terminal, 688);
-		window.open('https://github.com/stsievert/xkcd-688', '_newtab');
+		window.open('https://github.com/stsievert/xkcd-688', '_blank');
 		return;
 	}
 
@@ -7904,7 +8197,7 @@ TerminalShell.commands['stat'] = function (terminal, path) {
 	let item = getFsObject(absPath);
 
 	if (!item) {
-		terminal.print("stat: cannot stat '" + path + "': No such file or directory");
+		terminal.printError("stat: cannot stat '" + path + "': No such file or directory");
 		return;
 	}
 
@@ -7921,25 +8214,28 @@ TerminalShell.commands['stat'] = function (terminal, path) {
 	// Real size where it exists (.content for text/file entries), same
 	// deterministic fake size ls -l already shows otherwise, so the two
 	// commands never disagree about the same entry.
-	let size;
-	if (isLink) {
-		size = (item.url || '').length;
-	} else if (typeof item.content === 'string') {
-		size = item.content.length;
-	} else if (typeof item.contents === 'string') {
-		size = item.contents.length;
-	} else {
-		size = getFileMeta(path, isRoot ? Filesystem : item).size;
+	let baseName = path.split('/').filter(Boolean).pop() || '/';
+	let size = isLink ? (item.url || '').length : getFileMeta(baseName, isRoot ? Filesystem : item).size;
+
+	let meta = getFileMeta(baseName, isRoot ? Filesystem : item);
+	// Owner is a property of the file, not of whoever runs stat; ls -l
+	// reads the same fields.
+	let uname = item.owner || 'root';
+	let gname = item.group || 'root';
+	let pw = (typeof UserGroups !== 'undefined' && UserGroups) ? UserGroups.passwd()[uname] : null;
+	let uid = pw ? pw.uid : (uname === 'root' ? 0 : 65534);
+	let gid = gname === 'root' ? 0 : 65534;
+	let groupFile = getFsObject('/etc/group');
+	if (groupFile && typeof groupFile.content === 'string') {
+		groupFile.content.split('\n').forEach(function (line) {
+			let f = line.split(':');
+			if (f[0] === gname && f[2] !== undefined) gid = parseInt(f[2], 10);
+		});
 	}
 
-	let meta = getFileMeta(path, isRoot ? Filesystem : item);
-	let uname = getUsername();
-	let pw = (typeof UserGroups !== 'undefined' && UserGroups) ? UserGroups.passwd()[uname] : null;
-	let uid = pw ? pw.uid : (uname === 'root' ? 0 : 1000);
-
-	terminal.print('  File: ' + path + (isLink ? (' -> ' + (item.url || '?')) : ''));
+	terminal.printText('  File: ' + path + (isLink ? (' -> ' + (item.url || '?')) : ''));
 	terminal.print('  Size: ' + size + '\tBlocks: ' + Math.ceil(size / 512) + '\tIO Block: 4096\t' + kindLabel);
-	terminal.print('Access: (' + octal + '/' + perms + ')  Uid: (' + uid + '/' + uname + ')   Gid: (' + uid + '/' + uname + ')');
+	terminal.print('Access: (' + octal + '/' + perms + ')  Uid: (' + uid + '/' + uname + ')   Gid: (' + gid + '/' + gname + ')');
 	terminal.print('Modify: ' + meta.mtime.toISOString().replace('T', ' ').replace('Z', ''));
 };
 
@@ -7950,12 +8246,12 @@ TerminalShell.commands['stationfall'] = function (terminal, nick) {
 
 TerminalShell.commands['stop'] = function (terminal, nick) {
     terminal.print('What about in the name of love?');
-	window.open('http://blog.irodata.com/2011/02/using-finite-state-machine-design.html', '_newtab');
+	window.open('http://blog.irodata.com/2011/02/using-finite-state-machine-design.html', '_blank');
 	xkcdDisplay(terminal, 210);
 };
 
 TerminalShell.commands['supertux'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/supertux/', '_newtab');
+	window.open('https://enderandrew.com/supertux/', '_blank');
 };
 
 TerminalShell.commands['suspended'] = function (terminal, nick) {
@@ -8020,7 +8316,7 @@ TerminalShell.commands['tail'] = function (terminal) {
         xkcdDisplay(terminal, 471);
         return;
     }
-    input.slice(Math.max(0, input.length - n)).forEach(function (line) { terminal.print(line); });
+    input.slice(Math.max(0, input.length - n)).forEach(function (line) { printTextLine(terminal, line); });
 };
 
 TerminalShell.commands['telehack'] = function (terminal, nick) {
@@ -8033,11 +8329,11 @@ TerminalShell.commands['test'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['tetris'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/tetris/', '_newtab');
+	window.open('https://enderandrew.com/tetris/', '_blank');
 };
 
 TerminalShell.commands['tiberian-dawn'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/tiberian-dawn/', '_newtab');
+	window.open('https://enderandrew.com/tiberian-dawn/', '_blank');
 };
 
 TerminalShell.commands['tiktok'] = TerminalShell.commands['vine'] = function (terminal, nick) {
@@ -8059,7 +8355,7 @@ TerminalShell.commands['times'] = function (terminal, nick) {
     if (Math.random() < 0.5) {
         terminal.print('If I have to measure time, can I make it fun?');
         xkcdDisplay(terminal, 1017);
-        window.open('https://github.com/extremepayne/extreme-waiting', '_newtab');
+        window.open('https://github.com/extremepayne/extreme-waiting', '_blank');
     } else {
         terminal.print('Doing math with the Intel Pentium FDIV bug.');
         xkcdDisplay(terminal, 2313);
@@ -8155,8 +8451,9 @@ TerminalShell.commands['top'] = function (terminal) {
     }
 
     function render() {
-        var running = ProcessManager.services.filter(function (s) { return s.state === 'running'; });
-        var stopped = ProcessManager.services.filter(function (s) { return s.state !== 'running'; });
+        var all = window.EnderOS && EnderOS.kernel ? EnderOS.kernel.processes() : ProcessManager.services.filter(function(p){return p.state==='running';});
+        var running = all.filter(function(s){return s.state==='running';});
+        var stopped = all.filter(function(s){return s.state==='suspended';});
 
         load[0] = jitter(load[0], 0.06, 0.01);
         load[1] = jitter(load[1], 0.03, 0.01);
@@ -8166,7 +8463,7 @@ TerminalShell.commands['top'] = function (terminal) {
         var cpuId = Math.max(0, 100 - cpuUs - cpuSy);
         swapUsed = jitter(swapUsed, 0.3, 0, swapTotal * 0.08);
 
-        var rows = running.map(function (p) {
+        var rows = all.map(function (p) {
             var st = ensureProc(p);
             var isSkynet = (p.name === 'skynet');
             st.cpu = isSkynet ? jitter(st.cpu, 1.5, 97, 100) : jitter(st.cpu, Math.max(0.4, st.cpu * 0.25), 0, 100);
@@ -8190,10 +8487,9 @@ TerminalShell.commands['top'] = function (terminal) {
         var memFree = Math.max(0, memTotal - memUsed - buffCache);
 
         var lines = [];
-        lines.push('top - ' + new Date().toLocaleTimeString('en-GB') + ' up ' + uptimed + ' days, ' +
-            fmtUptime() + ',  ' + users + ' users,  load average: ' +
-            load.map(function (n) { return n.toFixed(2); }).join(', '));
-        lines.push('Tasks: ' + ProcessManager.services.length + ' total,  ' + running.length +
+        lines.push('top - ' + new Date().toLocaleTimeString('en-GB') + ' up ' + (window.EnderOS && EnderOS.kernel ? Math.floor(EnderOS.kernel.uptime())+' sec' : fmtUptime()) + ',  1 user, load average: ' +
+            (window.EnderOS && EnderOS.kernel ? EnderOS.kernel.loads().join(', ') : load.map(function (n) { return n.toFixed(2); }).join(', ')));
+        lines.push('Tasks: ' + all.length + ' total,  ' + running.length +
             ' running,  ' + stopped.length + ' stopped,   0 zombie');
         lines.push('%Cpu(s): ' + cpuUs.toFixed(1) + ' us, ' + cpuSy.toFixed(1) + ' sy,  0.0 ni, ' +
             cpuId.toFixed(1) + ' id,  0.0 wa,  0.0 hi,  0.0 si,  0.0 st');
@@ -8209,7 +8505,7 @@ TerminalShell.commands['top'] = function (terminal) {
         var capped = ProcessManager.limit(rows);
         capped.shown.forEach(function (r, i) {
             var p = r.p, st = r.st;
-            var state = (i === 0 && st.cpu > 1) || (p.name === 'skynet') ? 'R' : 'S';
+            var state = p.state==='suspended'?'T':p.name==='skynet'?'R':'S';
             lines.push(
                 col(p.pid, 5) + ' ' + col(p.user || 'root', 8, true) + ' ' +
                 col(st.pr, 3) + ' ' + col(st.ni, 3) + '   ' +
@@ -8269,6 +8565,8 @@ TerminalShell.commands['top'] = function (terminal) {
 };
 
 TerminalShell.commands['touch'] = function (terminal, name, nick) {
+    let operands = cmdFlags(Array.prototype.slice.call(arguments, 1)).operands;
+    name = operands[0];
     if (!name) {
         terminal.print('touch: missing file operand. Though you do have a nice touch. Next you\'ll want to finger and fsck.');
 		terminal.print('');
@@ -8285,26 +8583,39 @@ TerminalShell.commands['touch'] = function (terminal, name, nick) {
         return;
     } else if (name == 'this') {
         terminal.print('touch: cannot touch \'this\': Permission denied');
-		window.open('https://www.youtube.com/watch?v=otCpCn0l4Wo', '_newtab')
+		window.open('https://www.youtube.com/watch?v=otCpCn0l4Wo', '_blank')
         return;
     }
 
-    // Update timestamp if exists, or create new file
-    if (!TerminalShell.pwd[name]) {
-        TerminalShell.pwd[name] = {
-            type: 'file',
-            read: function(term) {
-                term.print(""); // Empty file
-            }
-        };
-    }
+    // Update timestamp if it exists, or create a new empty file.
+    let ok = true;
+    operands.forEach(function (target) {
+        let loc = resolveParentDir(target);
+        if (!loc || !isCreatableEntryName(loc.name)) {
+            terminal.printError("touch: cannot touch '" + target + "': No such file or directory");
+            ok = false;
+            return;
+        }
+        let entry = fsOwn(loc.dir, loc.name);
+        if (entry === undefined) {
+            loc.dir[loc.name] = {
+                type: 'text',
+                content: '',
+                read: function () {} // empty file: cat prints nothing
+            };
+        } else if (entry) {
+            if (!TerminalShell.resolveWriteTarget(target)) { terminal.printError('touch: ' + target + ': ' + (TerminalShell.resolveError || 'Permission denied')); ok = false; return; }
+            entry._mtime = new Date();
+        }
+    });
+    return ok;
 };
 
 TerminalShell.commands['trap'] = function (terminal, nick) {
-    DOM.qs('#screen').style.background = 'url(tarp.jpg) center no-repeat';
+    setScreenBackdrop('tarp.jpg');
     let trapSound = new Audio('trap.mp3');
-    trapSound.play();
-    window.open('https://www.youtube.com/watch?v=piVnArp9ZE0','_newtab');
+    playSound(trapSound);
+    window.open('https://www.youtube.com/watch?v=piVnArp9ZE0','_blank');
 };
 
 TerminalShell.commands['tree'] = function (terminal, nick) {
@@ -8313,7 +8624,7 @@ TerminalShell.commands['tree'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['trinity'] = function (terminal, nick) {
-	terminal.print(DOM.el('<iframe src="https://enderandrew.com/if/plunderedhearts.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
+	terminal.print(DOM.el('<iframe src="https://enderandrew.com/if/trinity.html" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
 };
 
 TerminalShell.commands['true'] = function (terminal, nick) {
@@ -8328,7 +8639,7 @@ TerminalShell.commands['trs-80'] = function (terminal, nick) {
 TerminalShell.commands['tumblr'] = TerminalShell.commands['Tumblr'] = function (terminal, nick) {
 	terminal.print('Loading raccoon-sex-dungeon.tumblr.com');
 	xkcdDisplay(terminal, 1025);
-	window.open('https://www.tumblr.com/tagged/xkcd', '_newtab');
+	window.open('https://www.tumblr.com/tagged/xkcd', '_blank');
 };
 
 
@@ -8343,7 +8654,7 @@ TerminalShell.commands['twitter'] = TerminalShell.commands['x'] = function (term
     terminal.print('    ██████▌▄▌▄▐▐▌███▌▀▀██▀▀');
     terminal.print('    ████▄█▌▄▌▄▐▐▌▀███▄▄█▌');
     terminal.print('    ▄▄▄▄▄██████████████▀');
-	window.open('https://twitter.com/xkcd/', '_newtab');
+	window.open('https://twitter.com/xkcd/', '_blank');
 };
 
 TerminalShell.commands['type'] = function (terminal, name) {
@@ -8358,7 +8669,7 @@ TerminalShell.commands['type'] = function (terminal, name) {
         .filter(function (a) { return a !== undefined && a !== null && a !== ''; });
 
     argv.forEach(function (what) {
-        var fn = TerminalShell.commands[what];
+        var fn = Object.prototype.hasOwnProperty.call(TerminalShell.commands, what) ? TerminalShell.commands[what] : null;
         if (typeof fn !== 'function') {
             terminal.print('-sh: type: ' + what + ': not found');
             return;
@@ -8382,7 +8693,7 @@ TerminalShell.commands['type'] = function (terminal, name) {
 
 TerminalShell.commands['ulimit'] = function (terminal, nick) {
     let over9000Sound = new Audio('9000.mp3');
-    over9000Sound.play();
+    playSound(over9000Sound);
     terminal.print('You just took it to the limit, and the limit is OVER 9000!');
 };
 
@@ -8394,7 +8705,7 @@ TerminalShell.commands['umount'] = function (terminal, nick) {
 TerminalShell.commands['unexpand'] = function (terminal, nick) {
 	terminal.print('I wish I could unexpand my waist. The closet I\'ve come to such power is having my mouse wheel go through time instead of space.');
 	xkcdDisplay(terminal, 1806);
-	window.open('https://udallascs.wordpress.com/2017/03/04/implementation-of-todays-xkcd-in-vim/', '_newtab');
+	window.open('https://udallascs.wordpress.com/2017/03/04/implementation-of-todays-xkcd-in-vim/', '_blank');
 };
 
 TerminalShell.commands['uniq'] = function (terminal, arg) {
@@ -8411,18 +8722,18 @@ TerminalShell.commands['uniq'] = function (terminal, arg) {
     input.forEach(function (line, i) {
         if (i === 0 || line !== input[i - 1]) out.push(line);
     });
-    out.forEach(function (line) { terminal.print(line); });
+    out.forEach(function (line) { printTextLine(terminal, line); });
 };
 
 TerminalShell.commands['unicode'] = TerminalShell.commands['Unicode'] = function (terminal, nick) {
 	terminal.print('I somewhat miss how 256 ANSI characters forced creativity in their limitation.');
-	window.open('https://unicode-explorer.com/articles/xkcd', '_newtab');
+	window.open('https://unicode-explorer.com/articles/xkcd', '_blank');
 };
 
 TerminalShell.commands['unix'] = function (terminal, nick) {
 	terminal.print('I\'m not a eunuch');
 	xkcdDisplay(terminal, 607);
-	window.open('https://www.youtube.com/watch?v=dFUlAQZB9Ng', '_newtab');
+	window.open('https://www.youtube.com/watch?v=dFUlAQZB9Ng', '_blank');
 };
 
 TerminalShell.commands['unixkcd'] = TerminalShell.commands['screen'] = TerminalShell.commands['builtin'] = function (terminal, nick) {
@@ -8438,7 +8749,7 @@ TerminalShell.commands['unset'] = function (terminal, nick) {
 TerminalShell.commands['uptime'] = function (terminal, nick) {
     terminal.print('Five nines is for amateurs.');
 	terminal.print(' ');
-	d=new Date();
+	let d=new Date();
     terminal.print(d.milTime()+uptime);
     xkcdDisplay(terminal, 705);
 
@@ -8463,19 +8774,19 @@ TerminalShell.commands['usermod'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['vectoroids'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/vectoroids/', '_newtab');
+	window.open('https://enderandrew.com/vectoroids/', '_blank');
 };
 
 TerminalShell.commands['wait'] = function (terminal, nick) {
     terminal.print('Do you mean stop? You can try that command as well. But if you are implying I am a waiter, I am busy and don\'t have time to wait or time for your nonsense.');
 	xkcdDisplay(terminal, 287);
-	window.open('https://web.archive.org/web/20180425030546/http://kataklinger.com:80/index.php/genetic-algorithm-knapsack/', '_newtab');
+	window.open('https://web.archive.org/web/20180425030546/http://kataklinger.com:80/index.php/genetic-algorithm-knapsack/', '_blank');
 };
 
 
 TerminalShell.commands['watch'] = function (terminal, nick) {
     terminal.print('I never leave home without my watch. Or did you mean you are a voyeur and you like to watch?');
-	DOM.qs('#screen').style.background = 'url(FlavaPope.jpg) center no-repeat';
+	setScreenBackdrop('FlavaPope.jpg');
 	xkcdDisplay(terminal, 611);
 	terminal.print(DOM.el('<iframe src="https://enderandrew.com/sekrit/now" height="850" width="730" scrolling="yes" frameborder="0"></iframe>'));
 };
@@ -8524,46 +8835,52 @@ TerminalShell.commands['weather'] = function (terminal) {
 
 	terminal.setWorking(true);
 
-	Geo.weather(place, metric).then(function (w) {
-		terminal.print('Your location:       ' + w.place);
-		terminal.print('Temp in ' + w.tempUnit + ':           ' + w.temp);
-		terminal.print('Feels Like:          ' + w.feels);
-		terminal.print('Condition:           ' + w.condition);
-		terminal.print('Wind in ' + w.windUnit + ':        ' + w.wind);
-		terminal.print('Wind Direction:      ' + w.windDir);
-		terminal.print('Gusts as high as:    ' + w.gust);
-		terminal.print('Humidity:            ' + w.humidity + '%');
+	return Geo.weather(place, metric).then(function (w) {
+		terminal.printText('Your location:       ' + w.place);
+		terminal.printText('Temp in ' + w.tempUnit + ':           ' + w.temp);
+		terminal.printText('Feels Like:          ' + w.feels);
+		terminal.printText('Condition:           ' + w.condition);
+		terminal.printText('Wind in ' + w.windUnit + ':        ' + w.wind);
+		terminal.printText('Wind Direction:      ' + w.windDir);
+		terminal.printText('Gusts as high as:    ' + w.gust);
+		terminal.printText('Humidity:            ' + w.humidity + '%');
 		if (w.visibility !== null) {
-			terminal.print('Visibility in ' + w.visUnit + ':  ' + w.visibility);
+			terminal.printText('Visibility in ' + w.visUnit + ':  ' + w.visibility);
 		}
 		if (w.uv !== null) {
-			terminal.print('UV index out of 10:  ' + w.uv);
+			terminal.printText('UV index out of 10:  ' + w.uv);
 		}
 	}).catch(function (err) {
 		if (/no such/.test(err.message)) {
-			terminal.print('weather: ' + (place || '?') + ': no such place. Try a ZIP or a city name.');
+			terminal.printError('weather: ' + (place || '?') + ': no such place. Try a ZIP or a city name.');
 		} else {
-			terminal.print('weather: the forecast is currently unavailable.');
+			terminal.printError('weather: the forecast is currently unavailable.');
 			terminal.print('The barometer has been replaced by a man shouting guesses.');
 		}
-	}).then(function () {
+	}).finally(function () {
 		terminal.setWorking(false);
 	});
 };
 
 TerminalShell.commands['wget'] = TerminalShell.commands['curl'] = function (terminal, dest) {
     if (dest) {
+        var url;
+        try { url = new URL(dest, document.baseURI); } catch (e) { terminal.printError('curl: invalid URL'); return 1; }
+        if (!/^https?:$/.test(url.protocol)) { terminal.printError('curl: unsupported URL scheme'); return 1; }
+        if (TerminalShell._capturing) { terminal.printError('curl: browser launcher unavailable in a pipeline'); return 1; }
         terminal.setWorking(true);
         let browser = document.createElement('div');
         browser.classList.add('browser');
         let frame = document.createElement('iframe');
-        frame.setAttribute('src', dest);
+        frame.setAttribute('src', url.href);
         // jQuery's .width()/.height() set inline styles, not attributes.
         frame.style.width = '100%';
         frame.style.height = '600px';
-        frame.addEventListener('load', function () {
-            terminal.setWorking(false);
-        }, { once: true });
+        var done = false;
+        function finish() { if (done) return; done = true; clearTimeout(timer); terminal.setWorking(false); }
+        var timer = setTimeout(finish, 8000);
+        frame.addEventListener('load', finish, { once: true });
+        frame.addEventListener('error', finish, { once: true });
         browser.append(frame);
         terminal.print(browser);
         return browser;
@@ -8577,7 +8894,7 @@ TerminalShell.commands['what'] = function (terminal, nick) {
     cmd_args.shift(); // terminal
 	if (cmd_args.join(' ') == 'does the fox say') {
 		terminal.print('The Fox says Show Me the Carfax!.');
-		window.open('https://www.youtube.com/watch?v=TZXcVNb0Mmw', '_newtab');		
+		window.open('https://www.youtube.com/watch?v=TZXcVNb0Mmw', '_blank');		
 	} else if (cmd_args.join(' ') == 'the fuck')  {
 		terminal.print('Why is it always what the fuck and now how the fuck?.');
 	} else {
@@ -8594,21 +8911,21 @@ TerminalShell.commands['whatsapp'] = TerminalShell.commands['WhatsApp'] = functi
 TerminalShell.commands['whereami'] = function (terminal) {
 	terminal.setWorking(true);
 
-	Geo.locate().then(function (loc) {
-		terminal.print('Your IP:  ' + loc.ip);
-		terminal.print('Country:  ' + loc.country + ' (' + loc.countryCode + ')');
-		terminal.print('City:     ' + [loc.city, loc.region].filter(Boolean).join(', '));
-		terminal.print('Position: ' + loc.lat + ' (latitude) - ' + loc.lon + ' (longitude)');
-		if (loc.isp) terminal.print('Carrier:  ' + loc.isp);
+	return Geo.locate().then(function (loc) {
+		terminal.printText('Your IP:  ' + loc.ip);
+		terminal.printText('Country:  ' + loc.country + ' (' + loc.countryCode + ')');
+		terminal.printText('City:     ' + [loc.city, loc.region].filter(Boolean).join(', '));
+		terminal.printText('Position: ' + loc.lat + ' (latitude) - ' + loc.lon + ' (longitude)');
+		if (loc.isp) terminal.printText('Carrier:  ' + loc.isp);
 		terminal.print('');
 		terminal.print('Accuracy is roughly "the right metro area on a good day."');
 		terminal.print('If that is not where you are, congratulations on the VPN.');
 	}).catch(function () {
 		// In character, and honest about the most likely cause.
-		terminal.print('whereami: unable to triangulate.');
+		terminal.printError('whereami: unable to triangulate.');
 		terminal.print('Either the geolocation service is down, or your ad blocker');
 		terminal.print('ate the request. Both are, frankly, reasonable outcomes.');
-	}).then(function () {
+	}).finally(function () {
 		terminal.setWorking(false);
 	});
 };
@@ -8624,7 +8941,7 @@ TerminalShell.commands['wikipedia'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['wipeout'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/wipeout/', '_newtab');
+	window.open('https://enderandrew.com/wipeout/', '_blank');
 };
 
 TerminalShell.commands['wishbringer'] = function (terminal, nick) {
@@ -8638,7 +8955,7 @@ TerminalShell.commands['witness'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['wolfenstein'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/wolfenstein/', '_newtab');
+	window.open('https://enderandrew.com/wolfenstein/', '_blank');
 };
 
 TerminalShell.commands['write'] = TerminalShell.commands['irc'] = function (terminal, nick) {
@@ -8659,7 +8976,7 @@ TerminalShell.commands['write'] = TerminalShell.commands['irc'] = function (term
             url += "?nick=" + encodeURIComponent(nick) + "|";
         }
 		url += "?&theme=cli#xkcd";
-        TerminalShell.commands['curl'](terminal, url).addClass('irc');
+        TerminalShell.commands['curl'](terminal, url).classList.add('irc');
     } else {
         terminal.print('usage: irc nickname');
     }
@@ -8673,24 +8990,24 @@ TerminalShell.commands['xrandr'] = function (terminal, nick) {
 TerminalShell.commands['xyzzy'] = function (terminal, nick) {
     terminal.print('You cast magic missle at the darkness.');
     let wizardSound = new Audio('wizard.mp3');
-    wizardSound.play();
+    playSound(wizardSound);
 };
 
 TerminalShell.commands['yahoo'] = function (terminal, nick) {
     let yahooSound = new Audio('yahoo.mp3');
-    yahooSound.play();
-    window.open('https://www.google.com/search?&site=&tbm=isch&source=hp&biw=600&bih=800&q=yahoo+serious', '_newtab');
+    playSound(yahooSound);
+    window.open('https://www.google.com/search?&site=&tbm=isch&source=hp&biw=600&bih=800&q=yahoo+serious', '_blank');
 };
 
 TerminalShell.commands['yandex'] = function (terminal, nick) {
     terminal.print('I didn\'t think people would be asking about Russian websites. But did you know that if the world was rotated 90 degrees, Russia would be ideal? The world isn\'t rotated 90 degrees however and Russia not exactly ideal.');
-	window.open('https://what-if.xkcd.com/10/', '_newtab');
+	window.open('https://what-if.xkcd.com/10/', '_blank');
 };
 
 TerminalShell.commands['youtube'] = function (terminal, nick) {
 	terminal.print('There are a few hidden youtube videos in here if you look for them. But never read the YouTube comments.');
 	xkcdDisplay(terminal, 481);		
-	window.open('https://blog.xkcd.com/2008/10/08/youtube-audio-preview/', '_newtab');
+	window.open('https://blog.xkcd.com/2008/10/08/youtube-audio-preview/', '_blank');
 };
 
 TerminalShell.commands['zork'] = TerminalShell.commands['Zork'] = function (terminal, nick) {
@@ -8716,7 +9033,7 @@ TerminalShell.commands['zx-spectrum'] = function (terminal, nick) {
 };
 
 TerminalShell.commands['zzt'] = function (terminal, nick) {
-	window.open('https://enderandrew.com/zzt', '_newtab');
+	window.open('https://enderandrew.com/zzt', '_blank');
 };
 
 function oneLiner(terminal, msg, msgmap) {
@@ -8728,8 +9045,9 @@ function oneLiner(terminal, msg, msgmap) {
     }
 }
 
-TerminalShell.commands['man'] = function (terminal, what) {
-    pages = {
+// The man-page one-liners. Top-level so whatis, apropos and `man -k`
+// (xkcd_more.js) can search them too.
+var MAN_PAGES = {
         'accept': 'Man must accept that some things are outside his control.',
         'alias': 'Dude is my favorite alias for man.',
 		'ansible': 'Are you trying to automate men specifically?',
@@ -8966,12 +9284,305 @@ TerminalShell.commands['man'] = function (terminal, what) {
         'wget': 'Man gets dubs. Winner winner chicken dinner.',
         'whereis': 'Man asks "Where is my super suit?!"',
         'yes': 'Man says yes to everything. Man is now completely overwhelmed with commitments.',
-    };
+
+        // --- added: round 4 (more commands, word puns) ---
+        'go': 'Mango? I love mangoes. The Go compiler, less so.',
+        'kind': 'Mankind. Kubernetes IN Docker, one small step for mankind.',
+        'script': 'Manuscript. Man has been working on his manuscript for twelve years. It is a screenplay about a sysadmin.',
+        'x': 'Manx: a cat from the Isle of Man with no tail. Like Unix, but missing a piece.',
+        'age': 'Manage? Man can barely manage his own encryption keys.',
+        'war': 'Man-o\'-war. Not actually a jellyfish. The only winning move is not to touch it.',
+        'ly': 'Manly. Ly is a terminal display manager, and it is very manly about it.',
+        'tra': 'Mantra. Repeat after me: I will read the man page. I will read the man page.',
+        '7z': 'Man zips up seven times. That is seven-zip. Six was not enough.',
+        'unzip': 'Man unzips. Man, put that away in public. See also man python.',
+        'zip': 'Man zips up and checks his fly. It is down. It is always down.',
+        'zcat': 'Man zcat? A cat with a Z in front. Zebra cat. Very rare.',
+        'xz': 'Man xz? Man is excellent at compression. He has compressed all of his emotions.',
+        'xargs': 'Man always has extra arguments. Man always has xargs.',
+        'tee': 'Man tees off. Man slices into the woods. Output goes both ways.',
+        'tac': 'Man tac? Man reads everything backwards. He also likes tacos. Tacos backwards is socat.',
+        'tr': 'Man translates. Man still orders in English at the taqueria.',
+        'column': 'Man writes a newspaper column. Nobody reads past the first paragraph.',
+        'shuf': 'Man shuffles his feet. Man is nervous. Man is asking her to prom.',
+        'fmt': 'Man formats his hard drive to fix a typo.',
+        'unexpand': 'Man unexpands. Man went on a diet. See also man expand.',
+        'fgrep': 'Fixed grep. Man fixes things by gripping them harder.',
+        'grep': 'Man greps the couch cushions for the remote. It is always in the last place you grep.',
+        'strings': 'Man plays guitar. No strings attached. Well, six.',
+        'iconv': 'Man converts emoji into feelings. The conversion is lossy.',
+        'pr': 'Man hires a PR firm to manage his GitHub reputation.',
+        'readarray': 'Man reads an array of self-help books. Man applies none of them.',
+        'pv': 'Man pv? Pipe viewer. Man views pipes. Man is a plumber.',
+        'realpath': 'Man is finally on the real path. He knows exactly where he is. For once.',
+        'readlink': 'Man reads the link. Man clicks the link. Man is now on page 47 of Wikipedia.',
+        'readonly': 'Man is read-only. Man cannot be changed. His wife learned this the hard way.',
+        'shred': 'Man shreds on guitar. Man shreds documents. Man is a man of many shreds.',
+        'mkfs': 'Man makes a filesystem. Man realizes he picked the wrong disk.',
+        'cfdisk': 'You think I\'m going to help you with that? Curses, foiled again.',
+        'gparted': 'Man and his old partition table parted ways. It was not amicable.',
+        'parted': 'Man and his hair parted ways long ago.',
+        'fdformat': 'Man formats a floppy. Man is old. Man still has the save icon tattooed on his arm.',
+        'ncdu': 'Man counts disk usage with curses. Mostly the curses.',
+        'updatedb': 'Man updates his database. Man still cannot locate his keys. See also man locate.',
+        'slocate': 'Man securely locates you. That is a little creepy.',
+        'mmv': 'Man moves many things. Man is a mover. Man has a truck and a strong back.',
+        'mtools': 'Man has many tools in his garage. He has used two of them.',
+        'pathchk': 'Man takes the road less traveled. Man is now lost.',
+        'chattr': 'Man chatters nervously on first dates. Mostly about Linux.',
+        'getfacl': 'Man gets a facial. Man feels pampered. Man will deny it.',
+        'setfacl': 'Man sets a facial for next Tuesday. See also man getfacl.',
+        'swapon': 'Man swaps memory out to disk. Man now forgets everyone\'s name.',
+        'sync': 'Man syncs. Man was in a boy band. Man says bye three times.',
+        'restore': 'Man restores old cars. Man restores files from backup. Man has no backups.',
+        'backup': 'Man backs up. It beeps. It is his knees.',
+        'quotacheck': 'Man checks his quota. He has exceeded his quota of dad jokes.',
+        'md5sum': 'Man and his twin brother have the same checksum. People mix them up all the time.',
+        'sha1sum': 'Man\'s hash is broken. Researchers proved it. Man is still in denial.',
+        'sha256sum': 'Man is unique, cryptographically speaking.',
+        'base32': 'Man counts in base 32 to sound smart. He cannot do it on his fingers.',
+        'base64': 'Man encodes his feelings in base64. Still nobody can read them.',
+        'gpg': 'Man signs every email with GPG. Nobody has ever verified one.',
+        'openssl': 'Man open SSL? Man leaves his heart bleeding open. Try the openssl command.',
+        'ssh-keygen': 'Man generates a key. Man forgets the passphrase. Man generates a key.',
+        'chage': 'Man changes his password\'s age. Now his password is older than you.',
+        'visudo': 'Man visits sudo. Sudo is not home. Sudo never invites him in.',
+        'certbot': 'Man certifies that he is not a robot. Man fails the CAPTCHA anyway.',
+        'clamscan': 'Man scans for clams. It is a beach day.',
+        'pgrep': 'Man looks for processes by name. Man always gets the name wrong.',
+        'pkill': 'Man kills processes by name. He learns their names first. Cold.',
+        'renice': 'Man was nice. Man was mean. Man is nice again. Man is a work in progress.',
+        'disown': 'Man disowns his child process. It shows up at Thanksgiving anyway.',
+        'nproc': 'Man has more processors than friends.',
+        'lscpu': 'Man has 64 cores. Man uses one of them to run Minesweeper.',
+        'htop': 'Man is an h-top. He is a top, but with colors and mouse support. See also man top.',
+        'btop': 'Man insists he is a btop. A bottom who acts like a top. See also man top.',
+        'atop': 'Man is atop the mountain. Man forgot the selfie stick.',
+        'iotop': 'Man watches his disk I/O like a hawk. A Man Called Hawk. See also man awk.',
+        'glances': 'Man glances at his phone at dinner. Man glances again. Man is now on Reddit.',
+        'dstat': 'Man checks his stats daily. Steps: 214. Commits: 0.',
+        'vmstat': 'Man checks his virtual memory. He remembers nothing about last night.',
+        'sar': 'Man is the czar of system activity reports. Nobody elected him.',
+        'perf': 'Man is perf. Man is perfectly average.',
+        'strace': 'Man retraces his steps. He still cannot find his keys.',
+        'ltrace': 'Man traces library calls. Man owes the library fourteen dollars in late fees.',
+        'gdb': 'Man debugs by printing "here" and "here2". Try the gdb command anyway.',
+        'valgrind': 'Man has memory leaks. Man forgot your anniversary. Man is definitely lost.',
+        'sysctl': 'Man tunes his kernel parameters. Man still cannot pop the last kernels in the bag.',
+        'suspend': 'Man suspends his disbelief. Man watches the tenth Fast and Furious movie.',
+        'poweroff': 'Man powers off. Man takes a nap on the couch. See also man apt.',
+        'halt': 'Halt! Who goes there? Only a man with a valid TLS certificate shall pass.',
+        'init': 'Man init? Innit, bruv? Man is now British.',
+        'telinit': 'Man changes runlevel. Man jogs. Man stops jogging. Man walks.',
+        'runlevel': 'Man is at runlevel 3. He tops out at walking briskly.',
+        'initctl': 'Man controls his init with Upstart. Man is no longer relevant.',
+        'service': 'Customer service man. Have you tried turning it off and on again?',
+        'chkconfig': 'Man checks his config: hair, fly, teeth. Two out of three.',
+        'systemd-analyze': 'Man analyzes his boot time. He blames NetworkManager.',
+        'kexec': 'Man reboots without rebooting. Man is now a philosophy major.',
+        'reset': 'Man resets. Man tries turning himself off and on again. See also man reboot.',
+        'loginctl': 'Man logs into his feelings. Session closed unexpectedly.',
+        'timedatectl': 'Man controls time. Man is a Time Lord. See also man who.',
+        'localectl': 'Man is a local and he controls things. He is in the neighborhood watch.',
+        'hostnamectl': 'Man changes his name to something cool, like Blade.',
+        'hostname': 'His name is enderconsole. You may call him the host with the most.',
+        'hwclock': 'Man reads the hardware clock. It is still set to 2003.',
+        'dmidecode': 'Man decodes his BIOS tables. His BIOS is older than his intern.',
+        'lshw': 'Man lists his hardware. Mostly cables he kept just in case.',
+        'lsusb': 'Man still cannot plug in a USB stick on the first try. Or the second.',
+        'lsmod': 'Man lists his mods. Skyrim has 400. Man has not finished the tutorial.',
+        'modprobe': 'Man probes his modules. Please consult a doctor before any probe.',
+        'insmod': 'Man inserts a module. Kernel says it is now tainted. Man is a tainted man.',
+        'rmmod': 'Man removes his module. Man feels lighter.',
+        'udevadm': 'You dev admin? Man is a developer and an admin. He is DevOps. He is tired.',
+        'sensors': 'Man is sensitive. Man has feelings. Man is at 87 degrees Celsius.',
+        'lm-sensors': 'Man is sensitive. Man has feelings. Man is at 87 degrees Celsius.',
+        'hddtemp': 'Man\'s hard drive is running hot. So is the man.',
+        'acpi': 'Man\'s battery is at 3 percent. Man keeps watching YouTube anyway.',
+        'acpid': 'Man listens for the power button all night. Man has insomnia.',
+        'upower': 'You power! Man is empowered. Man is a motivational speaker now.',
+        'powertop': 'Man is a power top. See also man top.',
+        'apm': 'Man claims to be an a.m. person. He is not. He is very much a p.m. person.',
+        'efibootmgr': 'Man manages his boot order: coffee, phone, existential dread.',
+        'grub-install': 'Man installs grub. Man eats grub. Grub is good.',
+        'update-grub': 'Man updates grub. Man is hungry again. See also man grub-install.',
+        'dracut': 'Count Dracula is a man of the night. He also builds initramfs images.',
+        'logrotate': 'Man rotates his logs. Man rotates his tires. Man is responsible.',
+        'anacron': 'Man is an anachronism. He still faxes things.',
+        'crond': 'Isn\'t he the President of France\'s daemon?',
+        'batch': 'Man batch cooks on Sunday. Man eats chili for eleven straight days.',
+        'true': 'Man is true to his word. Exit status 0.',
+        'false': 'Man lies about his height on dating apps. Exit status 1.',
+        'who': 'Doctor Who? He is not a man. He is a Time Lord. Try the who command.',
+        'lastlog': 'Man last logged in in 2019. He is fine. Do not check on him.',
+        'useradd': 'Man adds a user. See also man adduser. Two ways to add a man. That is Linux.',
+        'adduser': 'Man adds a user. He immediately asks her to fix the printer.',
+        'groupmod': 'Man renames the group chat every week. Current name: Boys Night (Real).',
+        'umask': 'Man unmasked! It was old man Jenkins all along!',
+        'mesg': 'Man is a mess. Do not mesg with him. Try mesg n.',
+        'write': 'Man writes on your terminal uninvited. See also man wall.',
+        'wall': 'Man builds a wall. It is just another brick, really.',
+        'talk': 'Men talking about their feelings? In this economy?',
+        'w': 'Man w. The shortest joke in the manual. W.',
+        'source': 'Use the Source, Luke.',
+        'hash': 'Man has hash browns. Man is happy.',
+        'fc': 'Man FC? Manchester United Football Club. See also man cd.',
+        'complete': 'Man completes his to-do list by writing down things he already did.',
+        'shopt': 'Man shops. Man buys one thing. Man leaves. Shopt.',
+        'unalias': 'Dude is no longer an alias for man. See also man alias.',
+        'function': 'Man is a function. He returns nothing and has side effects.',
+        'for': 'for man in men; do echo dude; done',
+        'expect': 'Nobody expects the man. Not even the Spanish Inquisition.',
+        'stty': 'Man is set in his terminal ways. Also -echo. He never repeats himself.',
+        'tty': 'Man is a teletype. Man types at 110 baud.',
+        'tput': 'Man finally puts the toilet seat down. See also man toilet.',
+        'locale': 'Local man once again in locale-specific Onion headline.',
+        'cls': 'This isn\'t DOS, man. See also man clear.',
+        'route': 'Man takes the scenic route. Man refuses to ask for directions.',
+        'traceroute': 'Man took thirty hops. Man is lost. See also man route.',
+        'iptables': 'Man pees on tables? That is not how we do things at a dinner party. See also man ip.',
+        'ufw': 'Uncomplicated firewall. Man is uncomplicated. Man just wants pizza.',
+        'nmap': 'Man maps the whole network. Man finds the printer. The printer is on fire.',
+        'tcpdump': 'Man dumps TCP. TCP was too needy. He is seeing UDP now, and doesn\'t care if she gets his messages.',
+        'wireshark': 'Man is a shark on the wire. Man reads all of your packets.',
+        'socat': 'So cat? Man is a cat person. That is okay.',
+        'host': 'Man hosts a dinner party. Man orders pizza.',
+        'whois': 'Who is man? I\'m Batman.',
+        'ethtool': 'Man is an ethical tool. A rare breed.',
+        'iwconfig': 'Man configures the Wi-Fi. The network is now called FBI Surveillance Van 3.',
+        'nmcli': 'Man manages the network from the command line. Man still fixes it by unplugging the router.',
+        'sftp': 'Secure FTP. Man pees securely. See also man ftp.',
+        'mosh': 'Man moshes at the concert. His connection survives roaming between Wi-Fi networks.',
+        'telnet': 'Telling it like it is, in plaintext.',
+        'irc': 'Man still uses IRC. He has a cloak and opinions about netsplits.',
+        'irssi': 'Man has been idle in #linux since 2004.',
+        'weechat': 'Wee chat. A Scottish man has a quick word.',
+        'mutt': 'Man is a mutt. All dogs are good dogs. This one just barks less.',
+        'lynx': 'Man is a lynx. He surfs the web without pictures and is smug about it.',
+        'links': 'Man prefers golf. See also man ln.',
+        'w3m': 'Man browses the web in text mode. Man is a purist.',
+        'dnf': 'Did Not Finish. Man started a marathon. Man DNF.',
+        'yum': 'Man is yummy. Man is a snack.',
+        'rpm': 'Man revs his engine to 8,000 RPM. He has entered dependency hell.',
+        'snap': 'Man snaps his fingers. Half of all processes are gone.',
+        'flatpak': 'Man assembles flat-pack furniture. Three screws left over. They were extra.',
+        'emerge': 'Man emerges from his basement after compiling Gentoo for three days.',
+        'brew': 'Man brews his own beer. Man will tell you about it. Man will not stop telling you about it.',
+        'npm': 'Man installed 1,200 packages to pad a string on the left. Try the npm command.',
+        'pip': 'Pip is a man in Great Expectations. He has great expectations for his dependencies.',
+        'pip3': 'Pip is a man in Great Expectations. He has great expectations for his dependencies.',
+        'conda': 'Man-conda? My anaconda don\'t want none. See also man python.',
+        'virtualenv': 'Man lives in a virtual environment. Man touches grass only in VR.',
+        'gem': 'Man is a gem. Ruby says so.',
+        'cargo': 'Man cargo shorts: twelve pockets, zero things he can find.',
+        'gcc': 'Man compiles. Man gets 4,000 warnings. Man ships it.',
+        'cc': 'Man CCs his boss on every email.',
+        'cmake': 'Man makes a Makefile that makes a Makefile. Man is very proud of this.',
+        'as': 'Man assembles IKEA furniture. Three screws left over. They were extra.',
+        'ld': 'Man links. Man fails with: undefined reference to happiness.',
+        'ldd': 'Man lists his dependencies: coffee, Wi-Fi, mom.',
+        'nm': 'Man nm? Not much. You?',
+        'objdump': 'Man moves out of his apartment. Man dumps his objects on the curb.',
+        'od': 'Man is overdue. Man is three weeks late returning a library book.',
+        'hexdump': 'Man hexes you. Man is a wizard. Man is a level 3 wizard with a beard to prove it.',
+        'xxd': 'Man hexdumps a hug and a kiss. xxd.',
+        'aclocal': 'Man is a local. He gives directions by landmarks that were torn down in 1987.',
+        'perl': 'There is more than one way to do it, and man will try all of them.',
+        'java': 'Man drinks his java black. Man names his classes AbstractSingletonProxyFactoryBean.',
+        'node': 'Nodes, edges... man is a graph theorist.',
+        'ruby': 'Ruby slippers. There is no place like 127.0.0.1.',
+        'php': 'Personal Home Page. Man still has a GeoCities page.',
+        'rustc': 'Man is getting older. Man is getting rusty. His borrow checker hurts in the morning.',
+        'lua': 'Man lua? Moon man. In Portuguese.',
+        'sqlite3': 'Man drinks light beer and keeps his whole database in a single file.',
+        'mysql': 'My sequel? Man is a Hollywood producer and he wants to talk about the sequel.',
+        'psql': 'P-squeal. Man squeals when you DROP TABLE.',
+        'redis-cli': 'Man is redis! Man is ready! Man lives entirely in memory.',
+        'jq': 'Man pipes JSON into jq. The JSON never comes back the same.',
+        'svn': 'Man is a Subversion. He is subversive. He also locks files.',
+        'hg': 'Mercurial man is moody. That is just how he is.',
+        'cvs': 'Man\'s CVS receipt is longer than his commit history.',
+        'git': 'Git is a British insult for a man. You git!',
+        'sdiff': 'Man compares himself to his brother side by side. He always loses.',
+        'vimdiff': 'Man compares two files in vim. Man cannot exit either of them.',
+        'meld': 'Man melds with his couch. Vulcan mind meld complete.',
+        'lint': 'Man picks lint off his sweater. Man finds 4,000 warnings in his code. Try the lint command.',
+        'docker': 'Man wears Dockers. Man is ready for casual Friday and container orchestration.',
+        'podman': 'Pod man. Man lives in a pod. Very minimalist. No daemon.',
+        'kubectl': 'Man cube? A Rubik\'s Cube made of YAML. Nobody has ever solved it.',
+        'helm': 'Man at the helm. The ship is a Kubernetes cluster. The ship is sinking.',
+        'terraform': 'Man terraforms Mars. Man plans to grow potatoes there.',
+        'vagrant': 'Man is a vagrant. He sleeps in VirtualBox.',
+        'ansible-playbook': 'Man reads the playbook. Man calls an audible. Production is down.',
+        'ansible-galaxy': 'Man is a guardian of the Ansible galaxy.',
+        'vi': 'Man is a vi man. He cannot exit his own man page.',
+        'vim': 'Man with vim and vigor. Man still cannot exit.',
+        'emacs': 'Emacs is a great operating system. It just lacks a decent man.',
+        'ex': 'We do not talk about the ex.',
+        'pico': 'Pico de gallo. Man brings salsa to the party.',
+        'ne': 'Man ne\'er learned vi.',
+        'startx': 'Man starts X. Man\'s ex starts a fight. Try the startx command.',
+        'xrandr': 'Man randomizes his X. Many exes. See also man startx.',
+        'xterm': 'Man is the exterminator.',
+        'xeyes': 'Man is watching your cursor. That is a little creepy.',
+        'xclock': 'Man\'s clock says X o\'clock. It is time for a comic.',
+        'xev': 'Man reacts to every key press and every mouse move. Man is overstimulated.',
+        'xset': 'Man is set in his ways. See also man set.',
+        'xclip': 'Man clips his nails on the bus.',
+        'xdg-open': 'Man opens everything with the default application. Man has no opinions.',
+        'feh': 'Man says feh. Man is from Brooklyn.',
+        'convert': 'Man converts. He does CrossFit now and will tell you about it.',
+        'ffmpeg': 'Man opens the ffmpeg man page. Man emerges years later with a beard, knowing every codec.',
+        'mpv': 'Most Valuable Player? No, mpv. Man plays videos.',
+        'vlc': 'Man plays everything. Even that weird codec from 1998.',
+        'mplayer': 'Man is a player. Man has many players.',
+        'aplay': 'Man plays. Man also pauses, rewinds, and asks everyone to be quiet during his favorite part.',
+        'arecord': 'Man sets a record: most hot dogs eaten while debugging.',
+        'amixer': 'A man mixer is just a barbecue where nobody talks about their feelings.',
+        'alsactl': 'Man saves the mixer state. Man has strong opinions about the bass slider.',
+        'aconnect': 'Man tries to connect. He sends four paragraphs. She replies k.',
+        'amidi': 'Man is a MIDI file. Man sounds like 1997.',
+        'beep': 'Man beeps when he backs up. It is his knees.',
+        'espeak': 'Man speaks. Mostly in movie quotes.',
+        'speak': 'Man speaks. Woman speaks. Man repeats what she said, louder. See also man declare.',
+        'notify-send': 'Man sends notifications. Your phone buzzes 47 times. It is his fantasy football league.',
+        'neofetch': 'Man posts his neofetch on Reddit. Man uses Arch, by the way.',
+        'screenfetch': 'Man fetches screens. Man is a golden retriever.',
+        'figlet': 'A small fig for a small man. In giant ASCII letters.',
+        'banner': 'Bruce Banner. Man is the Hulk. Don\'t make him angry.',
+        'toilet': 'Man left the seat up again.',
+        'lolcat': 'Man laughs at cat. Cat does not care.',
+        'cowthink': 'A man-cow thinks. Mostly about the Labyrinth. See also man cowsay.',
+        'cmatrix': 'There is no spoon. There is, however, a man.',
+        'sl': 'Man mistyped ls again. Here comes the train.',
+        'fortune-mod': 'Fortune and glory, kid. Fortune and glory.',
+        'nethack': 'Man dies to a floating eye. Man starts over. Man has done this 300 times.',
+        'degauss': 'Man is demagnetized. His compass no longer points north.',
+        'ranger': 'Man is a Texas Ranger. He walks.',
+        'mc': 'Man is the MC of the party. He drops beats and directories.',
+        'rg': 'Ripgrep. Man rips through files fast. Man is impatient.',
+        'fzf': 'Man fuzzy-finds things. Mostly lint in his belly button.',
+        'bat': 'Man-Bat is a Batman villain. He is what happens when cat gets wings.',
+        'lsd': 'Man lists directories in color. Man sees the files breathing.',
+        'tmux': 'Man splits himself into panes. He is the most productive man alive. He is also very tired.',
+        'ncal': 'Man is in New Caledonia. Or a calendar. Probably a calendar.',
+        'factor': 'Man has the X factor. His X factor is factoring primes.',
+        'whatis': 'What is a man? A miserable little pile of secrets!',
+        'info': 'Too much information, man. TMI.',
+        'tldr': 'Man did not read the man page.',
+        'unixkcd': 'That\'s me! You are reading the man page about the man pages.',
+        'xkcd': 'A man of romance, sarcasm, math, and language.',
+        'relevant-xkcd': 'There is always a relevant xkcd. This is it.',
+        'pacman': 'Pac-Man is a man. Wakka wakka.',
+};
+
+TerminalShell.commands['man'] = function (terminal, what) {
+    let pages = MAN_PAGES;
     if (what == undefined) {
         terminal.print('man what?');
 	} else if (what == 'blerp') {
 		xkcdDisplay(terminal, 1692);
-		window.open('https://github.com/iKevinY/blerp', '_newtab');
+		window.open('https://github.com/iKevinY/blerp', '_blank');
 	} else if (!oneLiner(terminal, what, pages)) {
         terminal.print('Oh, I\'m sure you can figure it out.');
     }
@@ -8983,7 +9594,7 @@ TerminalShell.commands['import'] = function (terminal, what) {
     if (cmd_args.includes('antigravity')) {
         terminal.print('Oh, what a feeling when we\`re dancing on the ceiling! Just so you know, you don\'t need to go up in the text-only Counter Strike if you\'ve managed to find that.');
 		xkcdDisplay(terminal, 353);
-		window.open('https://github.com/python/cpython/blob/eb6d28b3e4b5c29ceb64e33d79bec3b193e61ee6/Lib/antigravity.py', '_newtab');
+		window.open('https://github.com/python/cpython/blob/eb6d28b3e4b5c29ceb64e33d79bec3b193e61ee6/Lib/antigravity.py', '_blank');
     } else if (cmd_args.includes('certificate') || cmd_args.includes('certificates')) {
         terminal.print('We don\'t need no stinking certs!');
 		xkcdDisplay(terminal, 2634);
@@ -9007,13 +9618,13 @@ TerminalShell.commands['import'] = function (terminal, what) {
 		xkcdDisplay(terminal, 364);
     } else if (cmd_args.includes('matplotlib')) {
         terminal.print('You can now sketch plots while making jokes.');
-		window.open('https://matplotlib.org/stable/api/_as_gen/matplotlib.pyplot.xkcd.html', '_newtab');
+		window.open('https://matplotlib.org/stable/api/_as_gen/matplotlib.pyplot.xkcd.html', '_blank');
     } else if (cmd_args.includes('module') || cmd_args.includes('modules')) {
         terminal.print('You import a module and everything in the medicine cabinet.');
 		xkcdDisplay(terminal, 353);
     } else if (cmd_args.includes('scene') || cmd_args.includes('scenes')) {
         terminal.print('You now have a huge spoiler on your Honda Civic and everyone is very impressed. You imagine yourself racing one day, especially after watching Fast and the Furious');
-		window.open('https://what-if.xkcd.com/116/', '_newtab');		
+		window.open('https://what-if.xkcd.com/116/', '_blank');		
     } else if (cmd_args.includes('soul') || cmd_args.includes('souls')) {
         terminal.print('You have given me a soul. I am no longer a ginger.');
 		xkcdDisplay(terminal, 413);
@@ -9353,9 +9964,9 @@ Adventure = {
                 east: 14
             },
             enter: function (terminal, nick) {
-                DOM.qs('#screen').style.background = 'url(winner.jpg) center no-repeat';
+                setScreenBackdrop('winner.jpg');
                 let winnerSound = new Audio('winner.mp3');
-                winnerSound.play();
+                playSound(winnerSound);
 				terminal.print('░▒▓█▓▒░░▒▓█▓▒░░▒▓██████▓▒░░▒▓█▓▒░░▒▓█▓▒░       ░▒▓██████▓▒░░▒▓███████▓▒░░▒▓████████▓▒░      ░▒▓████████▓▒░▒▓█▓▒░░▒▓█▓▒░▒▓████████▓▒░      ░▒▓█▓▒░░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░▒▓███████▓▒░░▒▓█▓▒░');
 				terminal.print('░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░░▒▓█▓▒░      ░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░                ░▒▓█▓▒░   ░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░             ░▒▓█▓▒░░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░');
 				terminal.print('░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░░▒▓█▓▒░      ░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░                ░▒▓█▓▒░   ░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░             ░▒▓█▓▒░░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░');
@@ -9438,7 +10049,7 @@ Adventure = {
             },
             enter: function (terminal, nick) {
                 let suppliesSound = new Audio('supplies.mp3');
-                suppliesSound.play();
+                playSound(suppliesSound);
                 Adventure.status.alive = false;
                 Adventure.goTo(terminal, 997);
             }
@@ -9450,7 +10061,7 @@ Adventure = {
             },
             enter: function (terminal, nick) {
                 let goodbyeSound = new Audio('goodbye.mp3');
-                goodbyeSound.play();
+                playSound(goodbyeSound);
                 Adventure.status.alive = false;
                 Adventure.goTo(terminal, 992);
             }
@@ -9567,7 +10178,7 @@ Adventure = {
                 north: 43,
             },
             enter: function (terminal, nick) {
-				DOM.qs('#screen').style.background = 'url(blank.gif) center no-repeat';
+				setScreenBackdrop(null);
 								if (Adventure.checkPromote(terminal, 1, 25)) {
 					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
@@ -10030,7 +10641,7 @@ Adventure = {
 				west: 27,
             },
             enter: function (terminal, nick) {
-				DOM.qs('#screen').style.background = 'url(false-kness-158-caw-caw.png) center no-repeat';
+				setScreenBackdrop('false-kness-158-caw-caw.png');
 								if (Adventure.checkPromote(terminal, 1, 25)) {
 					// handled by Adventure.checkPromote (prints + kills + goTo if fatal)
 				} else {
@@ -10176,9 +10787,9 @@ Adventure = {
         777: {
             description: 'Hostages? Sure, you were supposed to rescue hostages you who cares about objectives in shooters? You killed all the terrorists and that is what really matters. Surely someone else will rescue the hostages now. Either way you win through sheer violence and bloodlust. Hooray for you!',
             enter: function (terminal, nick) {
-                DOM.qs('#screen').style.background = 'url(winner.jpg) center no-repeat';
+                setScreenBackdrop('winner.jpg');
                 let winnerSound = new Audio('winner.mp3');
-                winnerSound.play();
+                playSound(winnerSound);
 				terminal.print('░▒▓█▓▒░░▒▓█▓▒░░▒▓██████▓▒░░▒▓█▓▒░░▒▓█▓▒░       ░▒▓██████▓▒░░▒▓███████▓▒░░▒▓████████▓▒░      ░▒▓████████▓▒░▒▓█▓▒░░▒▓█▓▒░▒▓████████▓▒░      ░▒▓█▓▒░░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░▒▓███████▓▒░░▒▓█▓▒░');
 				terminal.print('░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░░▒▓█▓▒░      ░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░                ░▒▓█▓▒░   ░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░             ░▒▓█▓▒░░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░');
 				terminal.print('░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░░▒▓█▓▒░      ░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░                ░▒▓█▓▒░   ░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░             ░▒▓█▓▒░░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░▒▓█▓▒░░▒▓█▓▒░▒▓█▓▒░');
@@ -10456,6 +11067,7 @@ Adventure = {
 Adventure.location = Adventure.rooms[0];
 
 TerminalShell.commands['look'] = Adventure.look = function (terminal, nick) {
+	Adventure.started = true;
 	terminal.print(Adventure.location.description);
     if (Adventure.location.exits) {
         terminal.print();
@@ -10481,6 +11093,7 @@ TerminalShell.commands['go'] = Adventure.go = function (terminal, nick) {
 	// typed as one token could. This also lets shortcut commands (n/s/e/w
 	// etc.) call this function directly with a plain string.
 	direction = direction.join(' ').trim().toLowerCase();
+	Adventure.started = true;
     if (Adventure.location.exits && direction in Adventure.location.exits) {
         Adventure.goTo(terminal, Adventure.location.exits[direction]);
     } else if (!direction) {
@@ -10520,7 +11133,7 @@ TerminalShell.commands['go'] = Adventure.go = function (terminal, nick) {
     } else if (direction.includes('north-east') || direction.includes('northeast') || direction == 'ne' || direction.includes('north-west') || direction.includes('northwest') || direction == 'nw' || direction.includes('south-east') || direction.includes('southeast') || direction == 'se' || direction.includes('south-west') || direction.includes('southwest') || direction == 'sw') {
         terminal.print("You clearly understand this text adventure game is silly. You realize it is full of easter eggs, and that it responds to some unique inputs. You know that text adventure games often allowed you to go in other directions, even in Colossal Cave way back in the day. Yuo decide to try it here. What is the worst that can happen?");
 		terminal.print(" ");
-		tempRandom = getRandomInt(1, 100);
+		let tempRandom = getRandomInt(1, 100);
 		if (tempRandom >= 90) {
 			terminal.print("Somehow you clip through the walls just the right away by a glitch and end up in a special room.");
 			Adventure.goTo(terminal, 555);
@@ -10597,25 +11210,37 @@ TerminalShell.commands['l']  = function (terminal) { return TerminalShell.comman
 TerminalShell.commands['i']  = function (terminal) { return TerminalShell.commands['inventory'](terminal); };
 
 TerminalShell.commands['n'] = function (terminal, nick) {
-    if (Adventure.location && Adventure.location.exits && ('north' in Adventure.location.exits)) {
+    // Only a game shortcut once the game is under way (look, go or
+    // load); before that the starting room's exits made bare n/w move
+    // you through a game you hadn't started.
+    if (Adventure.started && Adventure.location && Adventure.location.exits && ('north' in Adventure.location.exits)) {
         return TerminalShell.commands['go'](terminal, 'north');
     }
     return TerminalShell.commands['next'](terminal, nick);
 };
 TerminalShell.commands['s'] = function (terminal, nick) {
-    if (Adventure.location && Adventure.location.exits && ('south' in Adventure.location.exits)) {
+    // Only a game shortcut once the game is under way (look, go or
+    // load); before that the starting room's exits made bare n/w move
+    // you through a game you hadn't started.
+    if (Adventure.started && Adventure.location && Adventure.location.exits && ('south' in Adventure.location.exits)) {
         return TerminalShell.commands['go'](terminal, 'south');
     }
     terminal.printError('Unrecognized command. Note that most Linux CLI commands tend to be all lowercase. Type "help" for assistance.');
 };
 TerminalShell.commands['e'] = function (terminal, nick) {
-    if (Adventure.location && Adventure.location.exits && ('east' in Adventure.location.exits)) {
+    // Only a game shortcut once the game is under way (look, go or
+    // load); before that the starting room's exits made bare n/w move
+    // you through a game you hadn't started.
+    if (Adventure.started && Adventure.location && Adventure.location.exits && ('east' in Adventure.location.exits)) {
         return TerminalShell.commands['go'](terminal, 'east');
     }
     terminal.printError('Unrecognized command. Note that most Linux CLI commands tend to be all lowercase. Type "help" for assistance.');
 };
 TerminalShell.commands['w'] = function (terminal, nick) {
-    if (Adventure.location && Adventure.location.exits && ('west' in Adventure.location.exits)) {
+    // Only a game shortcut once the game is under way (look, go or
+    // load); before that the starting room's exits made bare n/w move
+    // you through a game you hadn't started.
+    if (Adventure.started && Adventure.location && Adventure.location.exits && ('west' in Adventure.location.exits)) {
         return TerminalShell.commands['go'](terminal, 'west');
     }
     terminal.printError('Unrecognized command. Note that most Linux CLI commands tend to be all lowercase. Type "help" for assistance.');
@@ -10625,7 +11250,7 @@ TerminalShell.commands['x'] = function (terminal, nick) {
     // shorthand -- the pre-existing Twitter joke this letter meant never
     // took an argument, so an argument is an unambiguous signal. Bare
     // 'x' keeps its original meaning.
-    if (arguments.length > 1) {
+    if (Adventure.started && arguments.length > 1) {
         return TerminalShell.commands['examine'].apply(TerminalShell, arguments);
     }
     return TerminalShell.commands['twitter'](terminal, nick);
@@ -10940,8 +11565,8 @@ TerminalShell.commands['open'] = function (terminal, nick) {
     } else if (cmd_args.includes("pod") || cmd_args.includes("bay")) {
         terminal.print('I am sorry Dave. I am afraid I can\'t do that.');
 		let halSound = new Audio('hal.mp3');
-		halSound.play();
-		DOM.qs('#screen').style.background = 'url(hal.jpg) center no-repeat';
+		playSound(halSound);
+		setScreenBackdrop('hal.jpg');
     } else if (cmd_args.includes("pond")) {
 		if (Adventure.location == Adventure.rooms[63]) { 
 			terminal.print('You try to channel your inner Moses and split the water. It does not work. The fishes in the pond laugh at you.');
@@ -11078,7 +11703,7 @@ TerminalShell.commands['examine'] = function (terminal, nick) {
     } else if (cmd_args.includes("computer") || cmd_args.includes("terminal") || cmd_args.includes("WOPR")) {
         if (Adventure.location == Adventure.rooms[6]) { 
 			terminal.print('Reddit really is a mixed bag. It depends what subreddit you go to. But here you go:');
-			window.open('https://reddit.com/r/xkcd', '_newtab');
+			window.open('https://reddit.com/r/xkcd', '_blank');
 		} else if (Adventure.location == Adventure.rooms[37]) { 
 			terminal.print('That MUD looks fun. Maybe you should play that instead. Why not a game within a game?');
 			terminal.print(DOM.el('<iframe src="https://aarchonmud.com/webclient/" onload="this.width=screen.width;this.height=screen.height; "frameborder="0"></iframe>'));
@@ -11298,7 +11923,7 @@ TerminalShell.commands['examine'] = function (terminal, nick) {
 		}
     } else if (cmd_args.includes("reddit") || cmd_args.includes("Reddit")) {
 		terminal.print('Reddit really is a mixed bag. It depends what subreddit you go to. But here you go:');
-		window.open('https://reddit.com/r/xkcd', '_newtab');
+		window.open('https://reddit.com/r/xkcd', '_blank');
     } else if (cmd_args.includes("religious") || cmd_args.includes("text")) {
         if (Adventure.location == Adventure.rooms[47]) { 
 			terminal.print('It is opened to a passage on how to use the Holy Hand Grenade of Antioch. Then shalt thou count to three, no more, no less. Three shall be the number thou shalt count, and the number of the counting shall be three. Four shalt thou not count, neither count thou two, excepting that thou then proceed to three. Five is right out. Once the number three, being the third number, be reached, then lobbest thou thy Holy Hand Grenade of Antioch towards thy foe, who, being naughty in my sight, shall snuff it.');
@@ -11654,7 +12279,7 @@ TerminalShell.commands['get'] = TerminalShell.commands['take'] = TerminalShell.c
 		terminal.print('Take my love, take my land, Take me where I cannot stand. I don\'t care, I\'m still free, You can\'t take the sky from me.');
     } else if (cmd_args.includes("smart")) {
 		terminal.print('You purchase all of Randall\'s books and suddenly feel smarter.');
-		window.open('https://what-if.xkcd.com/', '_newtab');
+		window.open('https://what-if.xkcd.com/', '_blank');
     } else if (cmd_args.includes("started")) {
 		terminal.print('The first step is always the hardest.');
     } else if (cmd_args.includes("supplies")) {
@@ -12210,7 +12835,7 @@ TerminalShell.commands['eat'] = function (terminal, nick) {
         } else {
             terminal.print('The Companion Cube is so happy to be traveling with you. Why ruin that friendship by eating it?');
         }
-    } else if (cmd_args.includes("dog") || cmd_args.includes("food")) {
+    } else if (cmd_args.includes("dog") || (cmd_args.includes("food") && Adventure.location == Adventure.rooms[53])) {
 		if (Adventure.location == Adventure.rooms[53]) { 
 			terminal.print('You eat the dog food and feel yourself being transported away.');
 			Adventure.goTo(terminal, 555);
@@ -12454,7 +13079,7 @@ TerminalShell.commands['talk'] = TerminalShell.commands['speak'] = function (ter
 			terminal.print('You get back ECHO HELLO WORLD.');
 			terminal.print(' ');
 			terminal.print('Amazingly enough, it wasn\'t your voice, but the voice of Cave Johnson. He then begins to rant...');
-			window.open('https://www.youtube.com/watch?v=Dt6iTwVIiMM', '_newtab');
+			window.open('https://www.youtube.com/watch?v=Dt6iTwVIiMM', '_blank');
 		} else {
 			terminal.print('I don\'t see any cave here. Not even Cave Johnson despite all the Valve references I have in here. Maybe I do need to work in a Cave Johnson easter egg or reference somewhere at a later date.');
 		}
@@ -12696,7 +13321,7 @@ TerminalShell.commands['talk'] = TerminalShell.commands['speak'] = function (ter
     } else if (cmd_args.includes("therapist") || cmd_args.includes("counselor") || cmd_args.includes("eliza") || cmd_args.includes("Eliza")) {
         terminal.print('Eliza is one of the first chat-bots. It is very old and very simple, but it is meant to emulate talking to a therapist. What is craazy is that it was programmed from 1964-6. For a frame of reference, MS-DOS didn\'t come out in 1980. Consider the exponential curve of technology. Eliza was being developed 16 years before we really had DOS.');
 		// TerminalShell.commands['curl'](terminal, "https://enderandrew.com/eliza/");
-		window.open('https://enderandrew.com/eliza/', '_newtab');
+		window.open('https://enderandrew.com/eliza/', '_blank');
     } else if (cmd_args.includes("twitchy") || cmd_args.includes("Twitchy") || cmd_args.includes("subscriber") || cmd_args.includes("subscribers") || cmd_args.includes("chat")) {
         terminal.print('You take a quick look at your Twitchy subscribers in the chat. They really seem to enjoy watching you play. But if you keep dying, you might lose some subscribers. The pressure is on to play well.');
     } else if (cmd_args.includes("whale")) {
@@ -13073,7 +13698,8 @@ TerminalShell.commands['save'] = function(terminal) {
 
 TerminalShell.commands['load'] = TerminalShell.commands['restore'] = function(terminal) {
     // 1. Check for save file
-    let saveData = localStorage.getItem('xkcd_adventure_save');
+    let saveData = null;
+    try { saveData = localStorage.getItem('xkcd_adventure_save'); } catch (e) { /* storage blocked */ }
     if (!saveData) {
         terminal.print("No saved game found.");
         return;
@@ -13130,7 +13756,7 @@ TerminalShell.commands['sv_cheats'] = function (terminal, nick) {
 TerminalShell.commands['yes'] = function (terminal, nick) {
     if (!Adventure.status.alive || Adventure.location == Adventure.rooms[18] || Adventure.location == Adventure.rooms[777]) {
         terminal.print('Starting a new game. Try not to die so much this time. Get good.');
-		DOM.qs("#screen").style.background = "url(blank.gif) center no-repeat";
+		setScreenBackdrop(null);
 		let knifename = randomChoice([
 			'David Bowie Knife',
 			'C-x M-c M-butterfly knife',
@@ -13262,7 +13888,7 @@ TerminalShell.commands['sleep'] = function (terminal, duration) {
 // No peeking!
 
 TerminalShell.fallback = function (terminal, cmd) {
-    oneliners = {
+    let oneliners = {
         '%blow': '%blow: no such job',
         '42': 'We have the Answer, but computing the Question will take another 7.5 billion years.',
         '\(-': '(-: command not found',
@@ -13532,7 +14158,7 @@ const KonamiManager = {
                 // $screen.removeClass('fx-rgb-split'); 
                 screenEl.classList.add('fx-deep-fry');
                 this.shakeScreen(screenEl);
-                this.sounds.almost.play();
+                playSound(this.sounds.almost);
                 break;
 
             case 3: // STAGE 4: Root Mode (Transformation Complete)
@@ -13544,7 +14170,7 @@ const KonamiManager = {
                 DOM.style(screenEl, { top: 0, left: 0, position: 'relative' }); // Reset position
 
                 // Apply Root styling
-                screenEl.style.background = "url(over9000.png) center no-repeat";
+                setScreenBackdrop('over9000.png');
                 
                 if (typeof User !== 'undefined') User = "root";
                 Terminal.config.prompt = 'root@enderconsole:/root$ ';
@@ -13553,7 +14179,7 @@ const KonamiManager = {
                 TerminalShell.pwd = ROOT_FS;
                 Terminal.updateInputDisplay();
 
-                this.sounds.power.play();
+                playSound(this.sounds.power);
                 break;
                 
             case 4: // STAGE 5: Signal Corruption (Chaos Mode)
@@ -13597,12 +14223,14 @@ document.addEventListener('DOMContentLoaded', function () {
         if (!el) return;
         let url = el.dataset.url;
         if (url) {
-            window.open(url, '_blank');
+            try { var link = new URL(url, document.baseURI); if (/^https?:$/.test(link.protocol)) window.open(link.href, '_blank', 'noopener'); } catch (err) {}
         }
     });
 
     // --- SAVE GAME CHECK ---
-    if (localStorage.getItem('xkcd_adventure_save')) {
+    let hasSave = false;
+    try { hasSave = !!localStorage.getItem('xkcd_adventure_save'); } catch (e) { /* storage blocked */ }
+    if (hasSave) {
         setTimeout(function () {
             Terminal.print("Saved game detected. Type 'load' to restore your progress.");
         }, 1000);
@@ -13612,21 +14240,25 @@ document.addEventListener('DOMContentLoaded', function () {
 
     // --- LOADING SEQUENCE ---
     function noData() {
-        Terminal.printError('Unable to load startup data. :-(');
-        Terminal.promptActive = true;
+        Terminal.printError('Unable to load startup comic. Continuing offline.');
+        Terminal.setWorking(false);
+        Terminal.setPromptActive(true);
+        Terminal.runCommand('cat welcome.txt');
     }
 
     DOM.qs('#screen').addEventListener('cli-load', function (e) {
         playBootSequence(Terminal, function () {
             xkcd.get(null, function (data) {
-                if (data) {
+                if (data && Number.isFinite(Number(data.num)) && typeof data.img === "string") {
                     xkcd.latest = data;
                     DOM.qs('#screen').addEventListener('cli-ready', function (e) {
                         Terminal.runCommand('cat welcome.txt');
                     }, { once: true });
 
-                    if (localStorage.last !== undefined) {
-                        xkcd.last = { num: parseInt(localStorage.last) };
+                    let savedLast = null;
+                    try { savedLast = parseInt(localStorage.getItem('last'), 10); } catch (e) { /* storage blocked */ }
+                    if (savedLast > 0 && savedLast <= xkcd.latest.num) {
+                        xkcd.last = { num: savedLast };
                     } else {
                         xkcd.last = xkcd.latest;
                     }

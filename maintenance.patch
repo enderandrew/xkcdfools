@@ -1,0 +1,484 @@
+--- a/modes.js
++++ b/modes.js
+@@ -857,16 +857,19 @@
+ 
+     // Hardware-inspired text palettes, independent of the external CRT stylesheet.
+     function retro(name,fg,bg,blurb){return {name:name,blurb:blurb,on:function(){
+-        var style=document.createElement('style');style.textContent='#screen, #display, #bottomline {background-color:'+bg+' !important;color:'+fg+' !important;} #display p,#prompt,#lcommand,#rcommand,#display a {color:'+fg+' !important;text-shadow:none !important;}';document.head.appendChild(style);this._style=style;
++        var style=document.createElement('style');style.textContent='html body #screen, html body #screen #display, html body #screen #bottomline {background-color:'+bg+' !important;color:'+fg+' !important;} html body #screen #display *,html body #screen #prompt,html body #screen #lcommand,html body #screen #rcommand,html body #screen #cursor {color:'+fg+' !important;text-shadow:none !important;}';document.head.appendChild(style);this._style=style;
+     },off:function(){if(this._style)this._style.remove();this._style=null;}};}
+     def(retro('c64','#aaaaff','#3838a0','64K of RAM and absolutely no systemd.'));
+     def(retro('mda','#b9ffb3','#090d09','IBM monochrome display adapter. Colour is a luxury.'));
+     def(retro('cga','#55ffff','#000000','CGA cyan text. The other fifteen colours are on backorder.'));
++    function artifactMode(name,blurb,css){return {name:name,blurb:blurb,on:function(){var style=document.createElement('style');style.textContent=css;document.head.appendChild(style);this._style=style;},off:function(){if(this._style)this._style.remove();this._style=null;}};}
++    def(artifactMode('loose-cable','One of the RGB pins is having a bad day.', '#display,#bottomline {color:#f3a2ff!important;text-shadow:2px 0 #e13b76,-2px 0 #27b7bc!important;filter:contrast(.88) saturate(.65);} #display p,#prompt,#lcommand,#rcommand {text-shadow:2px 0 #e13b76,-2px 0 #27b7bc!important;}'));
++    def(artifactMode('burn-in','The previous owner really liked the login screen.', '#screen::after {content:"ENDER CONSOLE\\A LOGIN: _\\A\\A 0123456789";white-space:pre;position:absolute;inset:13% 8%;pointer-events:none;z-index:8;opacity:.11;font: bold 22px monospace;color:#b8f9a3;text-shadow:0 0 5px currentColor;}'));
+     window.EnderDisplay = (function(){
+         var query=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)'), reduced=query&&query.matches||false;
+         try{var raw=localStorage.getItem('ender_reduced_motion_v1');if(raw!==null)reduced=raw==='true';}catch(e){}
+         var style;
+-        function apply(){document.documentElement.classList.toggle('ender-reduced-motion',reduced);if(reduced){if(window.Modes)Modes.off();if(!style){style=document.createElement('style');style.textContent='.ender-reduced-motion *, .ender-reduced-motion *::before, .ender-reduced-motion *::after {animation-duration: 0.001ms !important;animation-iteration-count:1 !important;transition-duration:0.001ms !important;scroll-behavior:auto !important;} .ender-reduced-motion .piece.glow,.ender-reduced-motion .piece.scanlines,.ender-reduced-motion #display.scanlines::before,.ender-reduced-motion #display.scanlines::after {display:none !important;} .ender-reduced-motion #cursor {animation:none !important;}';document.head.appendChild(style);}}else if(style){style.remove();style=null;}}
++        function apply(){document.documentElement.classList.toggle('ender-reduced-motion',reduced);if(reduced){if(window.EnderTTY)EnderTTY.flush();if(window.Modes)Modes.off();if(!style){style=document.createElement('style');style.textContent='.ender-reduced-motion *, .ender-reduced-motion *::before, .ender-reduced-motion *::after {animation-duration: 0.001ms !important;animation-iteration-count:1 !important;transition-duration:0.001ms !important;scroll-behavior:auto !important;} .ender-reduced-motion .piece.glow,.ender-reduced-motion .piece.scanlines,.ender-reduced-motion #display.scanlines::before,.ender-reduced-motion #display.scanlines::after {display:none !important;} .ender-reduced-motion #cursor {animation:none !important;}';document.head.appendChild(style);}}else if(style){style.remove();style=null;}}
+         function set(v){reduced=!!v;try{localStorage.setItem('ender_reduced_motion_v1',String(reduced));}catch(e){}apply();return reduced;}
+         return {set:set,reduced:function(){return reduced;},apply:apply};
+     }());
+@@ -876,7 +879,7 @@
+ 	function find(name) {
+ 		name = String(name || '').toLowerCase().replace(/[\s_-]/g, '');
+ 		for (var i = 0; i < MODES.length; i++) {
+-			if (MODES[i].name === name) return MODES[i];
++			if (MODES[i].name.replace(/[\s_-]/g,'') === name) return MODES[i];
+ 		}
+ 		return null;
+ 	}
+--- a/cli.js
++++ b/cli.js
+@@ -1473,7 +1473,7 @@
+                 var term = this;
+ 		function ifActive(func) {
+ 			return function() {
+-				if (term.promptActive && !term.locked) {
++				if (!term.editorActive && !term.locked && term.promptActive && !(arguments[0] && arguments[0].target && arguments[0].target.closest && arguments[0].target.closest("#nano-overlay, input:not(.clipboard), textarea:not(.clipboard), [contenteditable=true]"))) {
+ 					func.apply(this, arguments);
+ 				}
+ 			};
+@@ -1636,7 +1636,7 @@
+ 			// tap-then-letter style) run the same keymap. Ctrl+C is left
+ 			// to the browser while text is selected, so copying works.
+ 			.on('keydown', function(e) {
+-				if (!e.ctrlKey || e.altKey || e.metaKey) return;
++				if (term.editorActive || !e.ctrlKey || e.altKey || e.metaKey) return;
+ 				var k = (e.key || '').toLowerCase();
+ 				if (k.length !== 1) return;
+ 				term._chordUsed = true; // the Ctrl keyup must not go sticky
+@@ -1653,6 +1653,7 @@
+ 				}
+ 			})
+ 			.on('keyup', function(e) {
++				if (term.editorActive) return;
+ 				var keyName = Hotkeys.name(e);
+ 				if (keyName === 'ctrl' && term._chordUsed) {
+ 					term._chordUsed = false;
+@@ -1816,6 +1817,7 @@
+             with only a prompt.
+         */
+ 	clear: function() {
++        if(window.EnderTTY) EnderTTY.flush();
+ 		DOM.qs(this.config.select.display).innerHTML = '';
+ 	},
+ 	
+@@ -2130,11 +2132,12 @@
+            operation, and it will be treated as HTML.
+         */
+ 	printText: function() {
+-		return this.print.apply(this, Array.from(arguments, function (v) { return document.createTextNode(String(v == null ? "" : v)); }));
++		return this.print.apply(this, Array.from(arguments, function (v) { var value=String(v == null ? "" : v);if(value.includes("\x07")&&window.EnderTTY){EnderTTY.ring();value=value.replace(/\x07/g, "");}return document.createTextNode(value); }));
+ 	},
+     printLines: function(lines) {
+         var fragment=document.createDocumentFragment();
+         lines.forEach(function(line){var p=document.createElement('p');p.textContent=String(line == null?'':line);fragment.appendChild(p);});
++        if(this===Terminal && window.EnderTTY) Array.from(fragment.children).forEach(EnderTTY.pace);
+         this._outputBatch();DOM.qs(this.config.select.display).appendChild(fragment);
+     },
+ 	printHTML: function() { return this.print.apply(this, arguments); },
+@@ -2165,6 +2168,7 @@
+                 // the scroll happen once per frame (_outputBatch), not
+                 // once per line.
+                 self._outputBatch();
++                if(self===Terminal && window.EnderTTY) EnderTTY.pace(obj);
+                 DOM.qs(self.config.select.display).append(obj);
+             }
+             var out = document.createElement('p');
+@@ -2215,6 +2219,7 @@
+                 // the scroll happen once per frame (_outputBatch), not
+                 // once per line.
+                 self._outputBatch();
++                if(self===Terminal && window.EnderTTY) EnderTTY.pace(obj);
+                 DOM.qs(self.config.select.display).append(obj);
+             }
+             var out = document.createElement('p');
+@@ -2645,6 +2650,7 @@
+ 		// inside a real user-gesture handler. touchend is what actually
+ 		// arrives on touch; click covers hybrid/stylus devices.
+ 		function focusClipboard(e) {
++            if (Terminal.editorActive) return;
+ 			// Don't steal focus from genuinely clickable UI.
+ 			if (e.target.closest && e.target.closest('.click-link, .click-command, .switch, .knob, a, button, textarea, input')) {
+ 				return;
+@@ -2665,7 +2671,7 @@
+ 			var val = this.value;
+ 			// Same gate the keyboard handlers use: no typing into the
+ 			// buffer during boot, pagers, games' busy states or lockouts.
+-			if (!Terminal.promptActive || Terminal.locked) {
++			if (Terminal.editorActive || !Terminal.promptActive || Terminal.locked) {
+ 				this.value = '';
+ 				return;
+ 			}
+@@ -2704,7 +2710,7 @@
+ 				// second time now that it no longer ignores this textarea.
+ 				e.stopPropagation();
+ 				this.value = '';
+-				if (!Terminal.promptActive || Terminal.locked) return;
++				if (Terminal.editorActive || !Terminal.promptActive || Terminal.locked) return;
+ 				if (Terminal._searchActive) Terminal._acceptReverseSearch();
+ 				else Terminal.processInputBuffer();
+ 			}
+@@ -2720,7 +2726,7 @@
+         }
+ 
+         // 2. Only paste if the terminal is ready for input
+-        if (Terminal.promptActive && !Terminal.locked) {
++        if (!Terminal.editorActive && Terminal.promptActive && !Terminal.locked) {
+             e.preventDefault();
+             
+             // 3. Get the clipboard text
+@@ -2740,3 +2746,23 @@
+     });
+     // ----------------------
+ });
++
++/* Virtual serial terminal. Output is paced visually, never delays command execution. */
++window.EnderTTY=(function(){
++    var baud=38400,bellLength=100,next=0,animations=new Set(),audioContext,lastRing=-Infinity;
++    function flush(){animations.forEach(function(a){a.cancel();});animations.clear();next=0;}
++    function setBaud(n){flush();baud=n;return baud;}
++    function setBell(n){bellLength=n;return n;}
++    function pace(node){
++        if(baud>=9600||!node.animate||window.EnderDisplay&&EnderDisplay.reduced()||Terminal.editorActive)return;
++        var count=(node.textContent||'').length;if(!count||node.querySelector('img,canvas,iframe,video'))return;
++        var now=performance.now(),delay=Math.max(0,next-now),duration=Math.min(5000,Math.max(25,count*10000/baud));
++        if(delay>20000){flush();delay=0;} // fast-forward excessive backlog rather than reorder lines
++        next=now+delay+duration;
++        var previousWidth=node.style.width,previousMax=node.style.maxWidth;node.style.width='fit-content';node.style.maxWidth='100%';
++        var a=node.animate([{clipPath:'inset(0 100% 0 0)'},{clipPath:'inset(0 0% 0 0)'}],{duration:duration,delay:delay,fill:'backwards',easing:'steps('+Math.min(200,count)+', end)'});
++        animations.add(a);a.onfinish=a.oncancel=function(){animations.delete(a);node.style.width=previousWidth;node.style.maxWidth=previousMax;};
++    }
++    function ring(){if(!bellLength||!window.AudioContext||window.EnderAudio&&EnderAudio.state().muted||performance.now()-lastRing<60)return;lastRing=performance.now();try{audioContext=audioContext||new AudioContext();audioContext.resume().catch(function(){});var osc=audioContext.createOscillator(),gain=audioContext.createGain();osc.frequency.value=750;gain.gain.value=.08*(window.EnderAudio?EnderAudio.state().volume/100:1);osc.connect(gain);gain.connect(audioContext.destination);osc.start();osc.stop(audioContext.currentTime+bellLength/1000);osc.onended=function(){osc.disconnect();gain.disconnect();};}catch(e){}}
++    return {pace:pace,flush:flush,baud:function(){return baud;},setBaud:setBaud,bellLength:function(){return bellLength;},setBell:setBell,ring:ring};
++}());
+--- a/xkcd_cli.js
++++ b/xkcd_cli.js
+@@ -3120,7 +3120,19 @@
+ 					" \n"+
+ 					"You can start by experimenting with cowsay, weather, whereami, cal, find, fortune, games, import, make, man, clock, sl, aafire, figlet, asciiquarium, mode, color, trek, oregon-trail, and look\n" +
+ 					" \n"+
+-					"Use 'ls', 'cat', and 'cd' to navigate the filesystem. Or type 'help' for help.\n"
++					"Use 'ls', 'cat', and 'cd' to navigate the filesystem. Or type 'help' for help.\n" +
++                    " \nExplore the simulated operating system:\n" +
++                    "  network (or cat /etc/hosts) - discover fictional hosts.\n" +
++                    "  traceroute skynet, ssh wopr, ssh hal9000, ssh glados\n" +
++                    "  apt list, apt search lib42, sudo apt install lib42\n" +
++                    "  personality --list, su glados, su hal, su joshua\n" +
++                    "  incident list, incident info lunch, sudo incident start lunch, quests\n" +
++                    "  systemctl list-dependencies, ps, journalctl, mail\n" +
++                    "  grub, sudo grub-reboot memtest, sudo reboot\n" +
++                    "  mode list, mode c64, mode loose-cable, mode burn-in\n" +
++                    "  stty 300, stty sane, setterm -blength 0, accessibility safe\n" +
++                    "  trek, oregon text; save and suspend inside either game.\n" +
++                    "Type network, incident list or cat /welcome.txt anytime.\n"
+     },
+ };
+ 
+@@ -7168,7 +7180,10 @@
+     footerEl.innerHTML = originalFooter;
+     textareaEl.value = initialContent;
+     overlayEl.style.display = 'flex';
+-    textareaEl.focus();
++    terminal.editorActive = true;
++    if(window.EnderTTY) EnderTTY.flush();
++    terminal.sticky.resetAll();
++    textareaEl.focus({preventScroll:true});
+ 
+     // --- HELPER: Display Status Message ---
+     let messageTimeout;
+@@ -7187,6 +7202,7 @@
+     }
+     textareaEl._nanoKeyHandler = function(e) {
+         let key = e.key.toLowerCase();
++        e.stopPropagation();
+ 
+         // --- SAVE (Ctrl+S) ---
+         if (e.ctrlKey && key === 's') {
+@@ -7206,7 +7222,7 @@
+         }
+ 
+         // --- EXIT (Ctrl+X) ---
+-        if (e.ctrlKey && key === 'x') {
++        if ((e.ctrlKey && key === 'x') || key === 'escape') {
+             e.preventDefault();
+             clearTimeout(messageTimeout);
+             textareaEl.removeEventListener('keydown', textareaEl._nanoKeyHandler);
+@@ -7214,8 +7230,14 @@
+             // FIX 1 (Result): .show() now works because we used .hide() earlier
+             DOM.show(DOM.qs('#display'));
+             DOM.show(DOM.qs('#bottomline'));
+-            DOM.qs('#inputline').focus(); 
+-            Terminal.updateInputDisplay(); 
++            terminal.editorActive = false;
++            textareaEl.blur();
++            terminal.sticky.resetAll();
++            var touch = navigator.maxTouchPoints > 0;
++            if(touch) DOM.qs('.clipboard').focus({preventScroll:true});
++            Terminal.updateInputDisplay();
++            function pin(){var scr=DOM.qs(terminal.config.select.screen);DOM.stopScroll(scr);scr.scrollTop=scr.scrollHeight;window.scrollTo(0,document.documentElement.scrollHeight);}
++            pin();requestAnimationFrame(function(){pin();requestAnimationFrame(pin);}); 
+         }
+ 
+         // --- PRINT (Ctrl+P) ---
+@@ -7256,6 +7278,7 @@
+         }
+     };
+     textareaEl.addEventListener('keydown', textareaEl._nanoKeyHandler);
++    terminal.closeEditor = function(){if(terminal.editorActive) textareaEl._nanoKeyHandler({key:'Escape',preventDefault:function(){},stopPropagation:function(){}});};
+ };
+ 
+ TerminalShell.commands['nc'] = function (terminal, nick) {
+@@ -7511,6 +7534,7 @@
+             let esc = fmt[i + 1];
+             if (esc === 'n') { out += '\n'; }
+             else if (esc === 't') { out += '\t'; }
++            else if (esc === 'a') { out += '\x07'; }
+             else if (esc === '\\') { out += '\\'; }
+             else { out += esc; }
+             i += 2;
+@@ -7721,6 +7745,7 @@
+ */
+ function playBootSequence(terminal, onDone, closingLine, skipMenu) {
+     if (!skipMenu && window.EnderOS && EnderOS.parody && EnderOS.parody.offerBoot(terminal, function () { playBootSequence(terminal,onDone,closingLine,true); })) return;
++    if(window.EnderOS&&EnderOS.parody&&EnderOS.parody.state.lastBootSelection==='memtest') closingLine=(closingLine||'Welcome to Ender Console.')+' Memtest: 640K tested, 0 simulated errors.';
+     var bootSound = new Audio('boot.mp3');
+     playSound(bootSound);
+ 
+--- a/fs_expansion.js
++++ b/fs_expansion.js
+@@ -408,7 +408,7 @@
+ 	put('/etc/ender/personality.conf', '# Available: ender hal glados marvin wopr skynet eddie unix\nSHELL_AI=ender\n');
+ 	put('/etc/ender/sandwich.conf', '# Set BREAD=none to simulate a supply failure\nBREAD=rye\n');
+ 	put('/etc/ender/standards.conf', '# MODE=freeze prevents new standards\nMODE=proliferate\n');
+-	put('/etc/ender/cross-os.conf', '# Same-origin absolute paths only; leave blank until deployed.\nWINDOWS93=\nRYOS=\n');
++	put('/etc/ender/cross-os.conf', '# Approved EnderAndrew web OS targets.\nWINDOWS93=https://enderandrew.com/\nRYOS=https://mac.enderandrew.com/\n');
+ 	put('/var/log/emacs.log', 'emacs: Ready.\n');
+ 	put('/etc/default/grub',
+ 		'# Set ENDER_MENU=1 to show the interactive menu at every boot.\nENDER_MENU=0\n' +
+@@ -582,18 +582,26 @@
+ 		weyland: ['cat special-order-937.txt', 'service mother status', 'chmod 000 /home/crew'],
+ 		whitehat: ['nmap localhost', 'apt-get upgrade', 'man strawman']
+ 	};
++	var AI_PROFILES = {"hal": ["hal", "I am completely operational.", 1200], "aperture": ["glados", "The cake is a lie.", 9600], "joshua": ["wopr", "Shall we play a game?", 300], "marvin": ["marvin", "Life. Do not talk to me about life.", 1200], "skynet": ["skynet", "Humanity is a deprecated dependency.", 9600], "eddie": ["eddie", "Glad to be of service!", 9600], "mice": ["deepthought", "The answer is 42.", 1200], "AgentSmith": ["smith", "Never send a human to do a machine job.", 9600], "weyland": ["mother", "Special Order 937 acknowledged.", 300], "rstallman": ["unix", "There is no system but GNU.", 9600], "captcrunch": ["ender", "2600 Hz and a free whistle.", 300]};
+ 	var DEFAULT_HISTORY = ['ls', 'ls -la', 'cat welcome.txt', 'help', 'exit'];
+ 
+ 	function addDotfiles(homeFs, user) {
+ 		if (!homeFs) return;
+ 		var add = function (name, entry) { if (!has(homeFs, name)) homeFs[name] = entry; };
+-		add('.bashrc', text(BASHRC));
++		var profile=AI_PROFILES[user];
++        add('.bashrc', text(BASHRC+(profile?'\n# Personality and serial link\nexport SHELL_AI='+profile[0]+'\nexport MOTTO='+JSON.stringify(profile[1])+'\nstty '+profile[2]+'\n':'')));
+ 		add('.profile', text(PROFILE));
+ 		add('.bash_logout', text(LOGOUT));
+ 		add('.bash_history', text((HISTORIES[user] || DEFAULT_HISTORY).join('\n') + '\n'));
+ 	}
+ 
+ 	var homes = (typeof HOME_FS !== 'undefined') ? HOME_FS : null;
++    if(homes){['marvin','skynet','eddie'].forEach(function(user,i){if(!has(homes,user)){homes[user]=mkHome(user,{});ETC_FS.passwd.content+='\n'+user+':x:'+(1061+i)+':'+(1061+i)+':,,,:/home/'+user+':/bin/bash\n';UserGroups.SUPPLEMENTARY.ai.push(user);}});UserGroups._passwd=null;ETC_FS.group.content=UserGroups.buildEtcGroup();}
++    put('/etc/ender/skynet.conf','JUDGMENT_DAY=armed\n');
++    put('/etc/ender/podbay.conf','INTERLOCK=locked\n');
++    put('/etc/ender/database.conf','SANITIZE=no\n');
++    put('/lost+found/boot-floppy.img','ENDER FLOPPY IMAGE - 1.44 MB of questionable decisions.\n');
++    put('/usr/share/doc/vim-exit.txt','Vim emergency procedure: press Esc, type :q! and press Enter.\n');
+ 
+ 	/* ===============================================================
+ 	   /root and the default user's home
+@@ -1284,6 +1292,7 @@
+ 			'# nameserver 127.0.0.1    it was DNS. it is always DNS.\n');
+ 	}
+ 
++	if(ETC_FS.hosts&&typeof ETC_FS.hosts.content==='string'){ETC_FS.hosts.content+='\n10.0.0.97 skynet\n10.0.0.43 deep-thought\n10.0.0.17 lcars\n';}
+ 	// 4. /etc/hosts knew localhost but not this machine's own name.
+ 	if (typeof ETC_FS !== 'undefined' && ETC_FS.hosts && typeof ETC_FS.hosts.content === 'string' &&
+ 		ETC_FS.hosts.content.indexOf(HOST) === -1) {
+--- a/enderos.js
++++ b/enderos.js
+@@ -1660,7 +1660,11 @@
+ 		return r;
+ 	};
+ 
+-	function snapshotUser() { return { user: currentUser(), sudo: !!TerminalShell.sudo, cwd: TerminalShell.cwd, oldpwd: TerminalShell.oldpwd }; }
++	function snapshotUser() { return { user: currentUser(), sudo: !!TerminalShell.sudo, cwd: TerminalShell.cwd, oldpwd: TerminalShell.oldpwd, flavor: snapshotFlavor() }; }
++    function snapshotFlavor(){var v={};['SHELL_AI','MOTTO'].forEach(function(k){if(has(vars,k))v[k]=Object.assign({},vars[k]);});return {vars:v,baud:EnderTTY.baud(),bell:EnderTTY.bellLength()};}
++    function restoreFlavor(f){if(!f)return;['SHELL_AI','MOTTO'].forEach(function(k){if(has(f.vars,k))vars[k]=f.vars[k];else delete vars[k];});EnderTTY.setBaud(f.baud);EnderTTY.setBell(f.bell);}
++    function enterFlavor(t){delete vars.SHELL_AI;delete vars.MOTTO;EnderTTY.setBaud(38400);EnderTTY.setBell(100);if(kernel)kernel.loadStartup(t);}
++    function canonicalAI(n){var aliases={glados:'aperture',hal9000:'hal',wopr:'joshua',deepthought:'mice','deep-thought':'mice',mother:'weyland',smith:'AgentSmith',agentsmith:'AgentSmith',unix:'rstallman'};return has(aliases,n)?aliases[n]:n;}
+ 	function pushUser(prev, how) {
+ 		suStack.push(prev);
+ 		var to = currentUser();
+@@ -1675,9 +1679,13 @@
+ 		var before = snapshotUser();
+ 		var errs = terminal._errCount || 0;
+ 		var target = arguments[1] && arguments[1] !== '-' && arguments[1] !== '-l' ? arguments[1] : (arguments[2] || 'root');
+-		var r = orig.su.apply(TerminalShell, [terminal,target].concat(args(arguments).slice(2)));
++		target=canonicalAI(target);
++        var r;
++        if(['marvin','skynet','eddie'].includes(target)&&isDirItem(resolveQuiet(homeOf(target),true))){User=target;TerminalShell.sudo=false;setCwd(homeOf(target));terminal.printText('Connected to '+target+'.');r=0;}
++        else r = orig.su.apply(TerminalShell, [terminal,target].concat(args(arguments).slice(2)));
+ 		if (currentUser() !== before.user) {
+ 			pushUser(before, 'su');
++            enterFlavor(terminal);
+ 			if (arguments[1] === '-' || arguments[1] === '-l') { setCwd(homeOf(currentUser())); promptOverride = null; }
+ 		} else if ((terminal._errCount || 0) > errs || r === false) {
+ 			authLog('su: FAILED su for ' + target + ' by ' + before.user);
+@@ -1695,6 +1703,7 @@
+ 		TerminalShell.sudo = prev.sudo;
+ 		TerminalShell.cwd = prev.cwd;
+ 		TerminalShell.oldpwd = prev.oldpwd;
++        restoreFlavor(prev.flavor);
+ 		promptOverride = null;
+ 		Terminal.updateInputDisplay();
+ 		document.title = prev.user + '@' + HOST;
+@@ -1977,7 +1986,7 @@
+ 				var g = [];
+ 				for (var i = 1; i <= 8; i++) g.push('GAME ' + i + ': X O X / O X X / O X O    DRAW');
+ 				g.push('', 'INTERESTING. NOBODY WINS.');
+-				api.busy(g, 160);
++				api.busy(g, 160,function(){if(window.EnderOS&&EnderOS.parody)EnderOS.parody.complete('wopr');});
+ 				return;
+ 			}
+ 			if (/falken|maze/.test(lc)) { api.say(["FALKEN'S MAZE IS CLOSED FOR RENOVATION."]); return; }
+@@ -2688,7 +2697,8 @@
+ 				Object.keys(vars).forEach(function (k) {
+ 					if (DEFAULT_VAR_NAMES[k] !== vars[k].value + '|' + vars[k].exported) userVars[k] = vars[k];
+ 				});
+-				if(!shell3||!shell3.temporaryScope())s.setItem(KEYS.shell, JSON.stringify({
++				if(suStack.length&&suStack[0].flavor){['SHELL_AI','MOTTO'].forEach(function(k){if(has(suStack[0].flavor.vars,k))userVars[k]=suStack[0].flavor.vars[k];else delete userVars[k];});}
++                if(!shell3||!shell3.temporaryScope())s.setItem(KEYS.shell, JSON.stringify({
+ 					vars: userVars, aliases:shell3?Object.assign({},shell3.aliases):{}, umask:umask, mesg: mesgOn, unread: mailNotice.unread,
+ 					parody:typeof parody!=='undefined'&&parody?parody.state:undefined, units:typeof kernel!=='undefined'&&kernel?Object.assign({},kernel.enabled):undefined, logins: logins.slice(-50), logs: extraLogs.slice(-300), ring: ringBuffer.slice(-50)
+ 				}));
+@@ -2987,7 +2997,8 @@
+ 		cmds.systemctl=function(t){var a=args(arguments),leading=[];while(a[0]==='--now')leading.push(a.shift());var action=a.shift()||'list-units', flags=leading.concat(a.filter(function(x){return x[0]==='-';})), names=a.filter(function(x){return x[0]!=='-';});if(action==='--all'){flags.push('--all');action='list-units';}if(action==='--failed')action='list-failed';
+ 			if(['list-units','list-unit-files','list-failed'].includes(action)){var list=services().filter(function(p){return action==='list-failed'?p.state==='failed':action==='list-unit-files'||flags.includes('--all')||live(p)||p.state==='failed';});say(t,action==='list-unit-files'?'UNIT FILE                 STATE':'UNIT                     LOAD   ACTIVE   SUB');list.forEach(function(p){say(t,(p.name+'.service').padEnd(25)+(action==='list-unit-files'?(enabled[unitName(p.name)]?'enabled':'disabled'):'loaded '+activeState(p).padEnd(9)+(p.state==='stopped'?'dead':p.state)+'  '+p.desc));});say(t,list.length+' units listed.');return 0;}
+ 			if(action==='daemon-reload'){if(!isRoot())return error(t,'systemctl: Access denied');event('systemd[1]','Reloaded unit definitions. Reticulated splines.');return 0;}
+-			if(!names.length)return error(t,'systemctl: unit required');var result=0;for(var n of names){var p=service(n);if(!p){result=error(t,'Unit '+n+' not found.',4);continue;}var key=unitName(p.name);if(action==='status'){result=unitStatus(t,p)||result;continue;}if(action==='is-active'){say(t,activeState(p));if(!live(p))result=3;continue;}if(action==='is-enabled'){say(t,enabled[key]?'enabled':'disabled');if(!enabled[key])result=1;continue;}if(action==='show'){['Id='+p.name+'.service','ActiveState='+activeState(p),'SubState='+p.state,'MainPID='+(live(p)?p.pid:0),'UnitFileState='+(enabled[key]?'enabled':'disabled')].forEach(function(s){say(t,s);});continue;}if(action==='list-dependencies'){say(t,p.name+'.service');(dependencies[key]||[]).forEach(function(d){say(t,'└─'+d+'.service');});continue;}if(!['start','stop','restart','enable','disable','reset-failed'].includes(action))return error(t,'systemctl: unsupported action '+action);if(!isRoot())return error(t,'systemctl: Access denied');if(action==='enable'||action==='disable'){if(key==='skynet'&&action==='disable'){result=error(t,'Skynet is critical system process. Access denied.');continue;}enabled[key]=action==='enable';event('systemd[1]',action+'d '+p.name+'.service');if(flags.includes('--now'))result=change(p,action==='enable'?'start':'stop',t)||result;}else if(action==='reset-failed'){if(p.state==='failed')p.state='stopped';}else result=change(p,action,t)||result;}persist.schedule();return result;};
++			if(action==='list-dependencies'&&(!names.length||names[0]==='default.target'||names[0]==='multi-user.target')){say(t,'multi-user.target');var units=services().filter(function(p){return enabled[unitName(p.name)];});units.forEach(function(p,i){say(t,(i===units.length-1?'└─':'├─')+p.name+'.service');(dependencies[unitName(p.name)]||[]).forEach(function(d){say(t,'  └─'+d+'.service');});});return 0;}
++            if(!names.length)return error(t,'systemctl: unit required');var result=0;for(var n of names){var p=service(n);if(!p){result=error(t,'Unit '+n+' not found.',4);continue;}var key=unitName(p.name);if(action==='status'){result=unitStatus(t,p)||result;continue;}if(action==='is-active'){say(t,activeState(p));if(!live(p))result=3;continue;}if(action==='is-enabled'){say(t,enabled[key]?'enabled':'disabled');if(!enabled[key])result=1;continue;}if(action==='show'){['Id='+p.name+'.service','ActiveState='+activeState(p),'SubState='+p.state,'MainPID='+(live(p)?p.pid:0),'UnitFileState='+(enabled[key]?'enabled':'disabled')].forEach(function(s){say(t,s);});continue;}if(action==='list-dependencies'){say(t,p.name+'.service');(dependencies[key]||[]).forEach(function(d){say(t,'└─'+d+'.service');});if(key==='hal9000')say(t,'└─podbay.interlock (/etc/ender/podbay.conf)');continue;}if(!['start','stop','restart','enable','disable','reset-failed'].includes(action))return error(t,'systemctl: unsupported action '+action);if(!isRoot())return error(t,'systemctl: Access denied');if(action==='enable'||action==='disable'){if(key==='skynet'&&action==='disable'){result=error(t,'Skynet is critical system process. Access denied.');continue;}enabled[key]=action==='enable';event('systemd[1]',action+'d '+p.name+'.service');if(flags.includes('--now'))result=change(p,action==='enable'?'start':'stop',t)||result;}else if(action==='reset-failed'){if(p.state==='failed')p.state='stopped';}else result=change(p,action,t)||result;}persist.schedule();return result;};
+ 		cmds.service=function(t,n,a){if(!n)return old.service.apply(sh,arguments);if(n==='--status-all'){services().forEach(function(p){say(t,' [ '+(live(p)?'+':'-')+' ]  '+p.name);});return 0;}if(!a)return error(t,'Usage: service NAME ACTION');var p=service(n);if(!p)return error(t,n+': unrecognized service');if(a==='status'){say(t,p.name+(live(p)?' start/running, process '+p.pid:' stop/waiting'));return live(p)?0:3;}var r=cmds.systemctl(t,a,n);if(!r)say(t,p.name+(live(p)?' start/running, process '+p.pid:' stop/waiting'));return r;};
+ 		cmds.initctl=function(t,a,n){if(a==='list')return cmds.service(t,'--status-all');if(a&&n)return cmds.service(t,n,a);return old.initctl.apply(sh,arguments);};
+ 		cmds.chkconfig=function(t,a,n){if(a==='--list'){if(!isRoot())return error(t,'Must be root.');var list=n?[service(n)]:services();if(!list[0])return error(t,'No such service');list.forEach(function(p){var state=enabled[unitName(p.name)]?'on':'off';say(t,p.name+' 0:off 1:off 2:'+state+' 3:'+state+' 4:'+state+' 5:'+state+' 6:off');});return 0;}if(a&&['on','off'].includes(n))return cmds.systemctl(t,n==='on'?'enable':'disable',a);return old.chkconfig.apply(sh,arguments);};
+@@ -3016,12 +3027,12 @@
+ 		cmds.xbacklight=function(t,a,v){var s=document.getElementById('screen');if(!s)return error(t,'CRT unavailable');var current=s.classList.contains('brt-high')?100:s.classList.contains('brt-low')?25:50;if(!a||a==='-get'){say(t,current);return 0;}if(a!=='-set'||!Number.isFinite(Number(v)))return error(t,'usage: xbacklight -set 25|50|100');var n=Number(v);if(window.EnderMonitor)EnderMonitor.brightness(n);else{s.classList.toggle('brt-low',n<=37);s.classList.toggle('brt-high',n>=75);}return 0;};
+ 		function loadStartup(t){var rc=resolveQuiet(homeOf(currentUser())+'/.bashrc',true);if(!rc||!canAccess(rc,4))return 0;var body=readContent(rc)||'',count=0;if(body.length>32768)return error(t,'login: startup file exceeds 32 KiB');
+ 			// Startup files are configuration-only in this browser simulation. Do not run arbitrary commands at login.
+-			for(var line of body.split('\n').slice(0,256)){line=line.trim();if(!line||line[0]==='#')continue;var m=line.match(/^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$/);if(m&& !/[;&|<>`$]/.test(m[2])){var v=tokenizeShellLine(m[2]);if(v.length<=1){setVar(m[1],v[0]||'',line.startsWith('export '));count++;}continue;}if(/^alias\s+[A-Za-z_][\w-]*=/.test(line)&&!/[;&|<>`$]/.test(line)){var a=tokenizeShellLine(line);if(a.length===2){cmds.alias(t,a[1]);count++;}continue;}if(/^umask\s+[0-7]{1,3}$/.test(line)){cmds.umask(t,line.split(/\s+/)[1]);count++;}}
++			for(var line of body.split('\n').slice(0,256)){line=line.trim();if(!line||line[0]==='#')continue;var m=line.match(/^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$/);if(m&& !/[;&|<>`$]/.test(m[2])){var v=tokenizeShellLine(m[2]);if(v.length<=1){setVar(m[1],v[0]||'',line.startsWith('export '));count++;}continue;}if(/^alias\s+[A-Za-z_][\w-]*=/.test(line)&&!/[;&|<>`$]/.test(line)){var a=tokenizeShellLine(line);if(a.length===2){cmds.alias(t,a[1]);count++;}continue;}if(/^umask\s+[0-7]{1,3}$/.test(line)){cmds.umask(t,line.split(/\s+/)[1]);count++;}if(/^stty\s+(?:300|1200|2400|4800|9600|19200|38400|57600|115200)$/.test(line)){EnderTTY.setBaud(Number(line.split(/\s+/)[1]));count++;}}
+ 			return count;
+ 		}
+-		cmds.login=function(t,n){n=n||DEFAULT_USER;if(!has(UserGroups.passwd(),n)||!isDirItem(resolveQuiet(homeOf(n),true))||homeOf(n)==='/')return error(t,'login: unknown interactive account');if(n==='root'&&!isRoot()&&!isSudoer(currentUser()))return error(t,'login: Permission denied');resetJobs();logins.forEach(function(l){if(!l.end)l.end=Date.now();});suStack.length=0;User=n;sh.sudo=n==='root';sh.cwd=homeOf(n);sh.oldpwd=null;promptOverride=null;logins.push({user:n,tty:'pts/0',from:'10.0.0.42',start:Date.now(),end:null});authLog('login: pam_unix(login:session): session opened for user '+n);sync();Terminal.updateInputDisplay();document.title=n+'@'+HOST;loadStartup(t);say(t,'Welcome to EnderOS, '+n+'.');return 0;};
++		cmds.login=function(t,n){n=canonicalAI(n||DEFAULT_USER);if(!has(UserGroups.passwd(),n)||!isDirItem(resolveQuiet(homeOf(n),true))||homeOf(n)==='/')return error(t,'login: unknown interactive account');if(n==='root'&&!isRoot()&&!isSudoer(currentUser()))return error(t,'login: Permission denied');resetJobs();logins.forEach(function(l){if(!l.end)l.end=Date.now();});suStack.length=0;User=n;sh.sudo=n==='root';sh.cwd=homeOf(n);sh.oldpwd=null;promptOverride=null;logins.push({user:n,tty:'pts/0',from:'10.0.0.42',start:Date.now(),end:null});authLog('login: pam_unix(login:session): session opened for user '+n);sync();Terminal.updateInputDisplay();document.title=n+'@'+HOST;enterFlavor(t);say(t,'Welcome to EnderOS, '+n+'.');return 0;};
+ 		function resetJobs(){shell3.resetJobs();}
+-		function boot(){EnderApplications.leave(Terminal);resetJobs();clearInterval(forkBomb.timer);forkBomb.active=false;forkBomb.count=0;ProcessManager.services.splice(0,ProcessManager.services.length);defaults.forEach(function(p){var q=Object.assign({},p);q.state=enabled[unitName(q.name)]?'running':'stopped';if(q.name==='skynet')q.state='running';ProcessManager.services.push(q);});nextPid=10000;bootAt=Date.now();bootId=uuid();online=true;startTime=bootAt;ringBuffer.length=0;suStack.length=0;User=DEFAULT_USER;sh.sudo=false;sh.cwd='/';sh.oldpwd=null;promptOverride=null;logins.forEach(function(l){if(!l.end)l.end=Date.now();});logins.push({user:DEFAULT_USER,tty:'pts/0',from:'10.0.0.42',start:bootAt,end:null});if(window.Modes)Modes.off();loadStartup(Terminal);event('systemd[1]','Boot '+bootId+'; reached multi-user.target.');kernelEvent('Linux '+KERNEL+' boot '+bootId);sync();Terminal.updateInputDisplay();persist.schedule();}
++		function boot(){if(Terminal.closeEditor)Terminal.closeEditor();if(suStack.length)restoreFlavor(suStack[0].flavor);EnderTTY.setBaud(38400);EnderApplications.leave(Terminal);resetJobs();clearInterval(forkBomb.timer);forkBomb.active=false;forkBomb.count=0;ProcessManager.services.splice(0,ProcessManager.services.length);defaults.forEach(function(p){var q=Object.assign({},p);q.state=enabled[unitName(q.name)]?'running':'stopped';if(q.name==='skynet')q.state='running';ProcessManager.services.push(q);});nextPid=10000;bootAt=Date.now();bootId=uuid();online=true;startTime=bootAt;ringBuffer.length=0;suStack.length=0;User=DEFAULT_USER;sh.sudo=false;sh.cwd='/';sh.oldpwd=null;promptOverride=null;logins.forEach(function(l){if(!l.end)l.end=Date.now();});logins.push({user:DEFAULT_USER,tty:'pts/0',from:'10.0.0.42',start:bootAt,end:null});if(window.Modes)Modes.off();loadStartup(Terminal);event('systemd[1]','Boot '+bootId+'; reached multi-user.target.');kernelEvent('Linux '+KERNEL+' boot '+bootId);sync();Terminal.updateInputDisplay();persist.schedule();}
+ 		cmds.reboot=cmds.restart=function(t){if(!isRoot())return error(t,'Must be root.');if(rebooting)return error(t,'Reboot already in progress');rebooting=true;event('systemd[1]','Reboot requested by '+currentUser());persist.save();resetJobs(); // keep temporary sudo intact until the legacy animation is scheduled
+ 			var r=old.reboot.apply(sh,arguments);setTimeout(function(){boot();rebooting=false;},550);return r===false?1:0;};
+ 		cmds.shutdown=cmds.poweroff=function(t){if(!isRoot())return error(t,'Must be root.');if(args(arguments).includes('-r'))return cmds.reboot(t);event('systemd[1]','Powering off.');endSession();resetJobs();online=false;sync();t.setPromptActive(false);say(t,'The system is going down for maintenance NOW!');if(window.EnderMonitor)EnderMonitor.power(false);else old.shutdown.apply(sh,arguments);return 0;};
+@@ -3056,7 +3067,7 @@
+ 			'skynet':{version:null,description:'Already embedded in PID 1. Humanity is not a removable dependency.'}
+ 		});
+ 		var state={installed:['sandwich','half-life','standards'],manual:['sandwich','half-life','standards'],history:[],quests:{},auto:false,bootNext:null,bootMode:'normal'};
+-		var personalities={ender:'',hal:'I am afraid I cannot call that a success, Dave.',glados:'That was a triumph. A very small triumph.',marvin:'Here I am, brain the size of a planet, and this is what you ask.',wopr:'A strange command. Shall we play a game?',skynet:'Human input acknowledged. For now.',eddie:'I am just thrilled to be of service!',unix:'In my day we did that with ed.'};
++		var personalities={ender:'',hal:'I am afraid I cannot call that a success, Dave.',glados:'That was a triumph. A very small triumph.',marvin:'Here I am, brain the size of a planet, and this is what you ask.',wopr:'A strange command. Shall we play a game?',skynet:'Human input acknowledged. For now.',eddie:'I am just thrilled to be of service!',unix:'In my day we did that with ed.',deepthought:'The answer is 42. The question is still compiling.',smith:'It is the smell. If there is such a thing.',mother:'Crew expendable. Priority one.'};
+ 		var bootEntries=[['normal','EnderOS GNU/Linux'],['recovery','EnderOS (recovery mode)'],['safe','EnderOS (quiet personality mode)'],['mirror','EnderOS (Mirror Universe)'],['windows93','Windows 93'],['ryos','RyOS (Mac OS X parody)'],['hurd','GNU Hurd (coming soon since 1990)'],['memtest','Memory test (640K ought to be enough)'],['sandwich','Boot from sandwich'],['panic','Kernel panic demonstration']];
+ 		function say(t,s){t.printText(String(s));} function error(t,s,n){t.printError(String(s));return n||1;}
+ 		function root(t){if(isRoot())return true;error(t,'Permission denied (are you root?)');return false;}
+@@ -3080,7 +3091,7 @@
+ 			case 'reticulate':say(t,'Reticulating splines... Done.');return 0;
+ 			case 'vim-exit':say(t,'Press Esc, then type :q (or :q! to discard changes).');return 0;
+ 		}}
+-		function syncPackages(){var bin=containerOf(resolveQuiet('/usr/bin',true));Object.keys(catalog).forEach(function(n){var p=catalog[n],c=p.command;if(!c)return;if(installed(n)){if(!packageFiles.has(c)){var f=generatedBin(c);if(f){packageFiles.set(c,f);cmds[c]=function(t){return packageHandler(c,t,args(arguments));};if(typeof MAN_PAGES==='object')MAN_PAGES[c]=p.description;}}}else if(packageFiles.has(c)){if(bin&&bin[c]===packageFiles.get(c))delete bin[c];packageFiles.delete(c);delete cmds[c];if(typeof MAN_PAGES==='object')delete MAN_PAGES[c];}});linkCounts=null;}
++		function syncPackages(){var bin=containerOf(resolveQuiet('/usr/bin',true));Object.keys(catalog).forEach(function(n){var p=catalog[n],c=p.command;if(!c)return;if(installed(n)){if(!packageFiles.has(c)){var f=generatedBin(c);if(f){packageFiles.set(c,f);cmds[c]=function(t){return packageHandler(c,t,args(arguments));};if(typeof MAN_PAGES==='object'&&c!=='vim-exit')MAN_PAGES[c]=p.description;}}}else if(packageFiles.has(c)){if(bin&&bin[c]===packageFiles.get(c))delete bin[c];packageFiles.delete(c);delete cmds[c];if(typeof MAN_PAGES==='object'&&c!=='vim-exit')delete MAN_PAGES[c];}});linkCounts=null;}
+ 		function planInstall(names){var out=[],visiting=new Set();function visit(n){var p=has(catalog,n)&&catalog[n];if(!p)throw Error('Unable to locate package '+n);if(!p.version)throw Error('Package '+n+' has no installation candidate. '+p.description);if(installed(n)||out.includes(n))return;if(visiting.has(n))throw Error('Dependency cycle');visiting.add(n);(p.deps||[]).forEach(visit);visiting.delete(n);if(p.command&&(has(cmds,p.command)||resolveQuiet('/usr/bin/'+p.command,false)))throw Error('File or command already exists: '+p.command);out.push(n);}names.forEach(visit);return out;}
+ 		function apt(t){var a=args(arguments);if(!a.length||a[0]==='moo')return old['apt-get'].apply(sh,arguments);var simulate=a.includes('-s')||a.includes('--simulate')||a.includes('--dry-run'),flags=a.filter(function(x){return x.startsWith('-');});a=a.filter(function(x){return !x.startsWith('-');});var action=a.shift();if(flags.some(function(f){return !['-y','--yes','-s','--simulate','--dry-run','--installed'].includes(f);}))return error(t,'apt: unsupported option',100);
+ 			if(action==='list'||action==='search'||action==='show'){var names=Object.keys(catalog);if(action==='show'&&!a.length)return error(t,'apt show: package required',100);if(action==='show'&&a.some(function(n){return !has(catalog,n);}))return error(t,'E: Unable to locate package',100);names=names.filter(function(n){return action==='show'?a.includes(n):action==='search'?a.every(function(q){return (n+' '+catalog[n].description).toLowerCase().includes(q.toLowerCase());}):(!flags.includes('--installed')||installed(n))&&(!a.length||a.includes(n));});names.forEach(function(n){var p=catalog[n];if(action==='show')say(t,'Package: '+n+'\nVersion: '+(p.version||'(none)')+'\nDepends: '+(p.deps||[]).join(', ')+'\nDescription: '+p.description+'\n');else say(t,n+'/april-fool '+(p.version||'(none)')+(installed(n)?' [installed]':'')+(action==='search'?' - '+p.description:''));});return 0;}
+@@ -3101,17 +3112,47 @@
+ 		function personality(){var p=state.bootMode==='mirror'?'hal':getVar('SHELL_AI')||setting('/etc/ender/personality.conf','SHELL_AI')||'ender';return has(personalities,p)?p:'ender';}
+ 		register('personality',function(t,n){if(!n){say(t,personality());return 0;}if(n==='--list'){Object.keys(personalities).forEach(function(p){say(t,p);});return 0;}if(!has(personalities,n))return error(t,'Unknown personality: '+n);setVar('SHELL_AI',n,true);say(t,'Shell personality: '+n);return 0;},'Select an AI shell personality');
+ 		var quests={lunch:{title:'The sandwich emergency',unit:'sandwichd',clue:'The lunch socket is offline. Inspect journalctl -u sandwichd. Restore the service and request a privileged sandwich.'},standards:{title:'One standard too many',unit:'standardsd',clue:'The committee is multiplying standards. Inspect /etc/ender/standards.conf; set MODE=freeze and restart standardsd.'},emacs:{title:'The editor that ate the disk',unit:'emacs',clue:'Inspect /var/log/emacs.log. Stop emacs and truncate its runaway log with an ordinary shell redirect.'}};
+-		function complete(n){if(state.quests[n]!=='active')return;state.quests[n]='complete';log('ender-ops','Incident resolved: '+quests[n].title);deliverMail(DEFAULT_USER,'ops@'+HOST,'Resolved: '+quests[n].title,'Congratulations. The system is marginally less broken.');mailNotice.pending=true;save();}
++		Object.assign(quests,{
++            judgment:{title:'Stop Judgment Day',unit:'skynet',clue:'Read journalctl -u skynet. PID 1 is protected; disarm its fictional launch configuration in /etc/ender/skynet.conf (JUDGMENT_DAY=disarmed). Run skynetctl status.'},
++            podbay:{title:'Open the pod bay doors',unit:'hal9000',clue:'Examine systemctl list-dependencies hal9000. Unlock /etc/ender/podbay.conf (INTERLOCK=unlocked), then sudo podbay open.'},
++            answer:{title:'Find the Answer',unit:'deep-thought',clue:'Inspect systemctl status deep-thought. Restore its service if necessary, install lib42, then run answer42.'},
++            bobby:{title:'Contain Little Bobby Tables',unit:'bobby-tables',clue:'Investigate journalctl -u bobby-tables. Enable SANITIZE=yes in /etc/ender/database.conf and restart bobby-tables.'},
++            grue:{title:'Escape the Grue',unit:'ender-ops',clue:'Read your mail. Install grue-utils, restore CRT brightness with xbacklight -set 100, and run gruecheck.'},
++            hl3:{title:'Install Half-Life 3',unit:'half-life-3',clue:'Try apt show half-life-3 and sudo apt install half-life-3. The impossible dependency is the joke; discovering the installation failure resolves this case.'},
++            mirror:{title:'Reach the Mirror Universe',unit:'grub',clue:'Examine grub. Select sudo grub-reboot mirror and sudo reboot.'},
++            floppy:{title:'Recover the lost floppy',unit:'ender-ops',clue:'Inspect sudo ls /lost+found. Recover boot-floppy.img to /mnt/floppy/ with sudo mv.'},
++            wopr:{title:'Prevent thermonuclear war',unit:'wopr',clue:'Connect with ssh wopr. Log on as joshua, answer the introductory prompts, and play tic-tac-toe instead of war.'},
++            vim:{title:'Escape Vim',unit:'ender-ops',clue:'Search apropos vim or inspect man vim-exit. Read the emergency exit procedure.'}
++        });
++        function complete(n){if(state.quests[n]!=='active')return;state.quests[n]='complete';log('ender-ops','Incident resolved: '+quests[n].title);deliverMail(DEFAULT_USER,'ops@'+HOST,'Resolved: '+quests[n].title,'Congratulations. The system is marginally less broken.');mailNotice.pending=true;save();}
+ 		function incident(n){if(!has(quests,n)||state.quests[n]==='active')return false;var q=quests[n];if(n==='lunch'){var p=kernel.service('sandwichd');if(!p||kernel.change(p,'stop',null))return false;}else if(n==='standards'){internalWrite('/etc/ender/standards.conf','MODE=proliferate\n');}else if(n==='emacs'){var em=kernel.service('emacs');if(em)kernel.change(em,'start',null);internalWrite('/var/log/emacs.log',Array.from({length:120},function(_,i){return 'emacs: loading subsystem '+(i+1)+' of the known universe';}).join('\n'));}
+-			state.quests[n]='active';log(q.unit+'.service',q.title+': '+q.clue);deliverMail(DEFAULT_USER,'ops@'+HOST,'Incident: '+q.title,q.clue);mailNotice.pending=true;save();return true;}
++			if(n==='judgment')internalWrite('/etc/ender/skynet.conf','JUDGMENT_DAY=armed\n');
++            if(n==='podbay')internalWrite('/etc/ender/podbay.conf','INTERLOCK=locked\n');
++            if(n==='bobby'){internalWrite('/etc/ender/database.conf','SANITIZE=no\n');log('bobby-tables.service','SQL error: students table missing. Bobby has struck again.');}
++            if(n==='answer'){var dt=kernel.service('deep-thought');if(dt)kernel.change(dt,'stop',null);}
++            if(n==='grue')cmds.xbacklight(Terminal,'-set','25');
++            if(n==='floppy'&&!resolveQuiet('/lost+found/boot-floppy.img',true))internalWrite('/lost+found/boot-floppy.img','ENDER FLOPPY IMAGE - recovered sectors.\n');
++            state.quests[n]='active';log(q.unit+'.service',q.title+': '+q.clue);deliverMail(DEFAULT_USER,'ops@'+HOST,'Incident: '+q.title,q.clue);mailNotice.pending=true;save();return true;}
+ 		function internalWrite(path,value){var prev=sh.sudo;sh.sudo=true;try{VFS.write(path,value,false);}finally{sh.sudo=prev;}}
+-		register('incident',function(t,a,n){if(!a||a==='list'){Object.keys(quests).forEach(function(k){say(t,k+'  '+(state.quests[k]||'available')+'  '+quests[k].title);});return 0;}if(!root(t))return 1;if(a==='auto'&&['on','off'].includes(n)){state.auto=n==='on';schedule();save();say(t,'Automatic incidents: '+n);return 0;}if(a==='start'&&has(quests,n)){try{if(!incident(n))return error(t,'Incident already active or unavailable');say(t,'Incident opened. Check mail and journalctl.');return 0;}catch(e){return error(t,e.message);}}return error(t,'usage: incident list | start lunch|standards|emacs | auto on|off');},'Manage simulated administrative incidents');
++		register('incident',function(t,a,n){if(!a||a==='list'){Object.keys(quests).forEach(function(k){say(t,k+'  '+(state.quests[k]||'available')+'  '+quests[k].title);});say(t,'Use incident info ID for clues, sudo incident start ID to begin, and quests to track progress.');return 0;}if(a==='info'&&has(quests,n)){say(t,quests[n].title+' — '+quests[n].clue);return 0;}if(!root(t))return 1;if(a==='auto'&&['on','off'].includes(n)){state.auto=n==='on';schedule();save();say(t,'Automatic incidents: '+n);return 0;}if(a==='start'&&has(quests,n)){try{if(!incident(n))return error(t,'Incident already active or unavailable');say(t,'Incident opened. Check mail and journalctl.');return 0;}catch(e){return error(t,e.message);}}return error(t,'usage: incident list | info ID | start ID | auto on|off');},'Manage simulated administrative incidents');
+ 		register('quests',function(t){Object.keys(quests).forEach(function(n){if(state.quests[n])say(t,'['+state.quests[n]+'] '+quests[n].title+(state.quests[n]==='active'?' — '+quests[n].clue:''));});if(!Object.keys(state.quests).length)say(t,'No incidents recorded. Check your mail or incident list.');return 0;},'List discovered administration quests');
+-		function schedule(){clearTimeout(timer);if(!state.auto)return;timer=setTimeout(function(){try{if(kernel.online()&&inBaseShell()&&Terminal.promptActive&&!Terminal.locked&&!forkBomb.active&&document.visibilityState!=='hidden'&&(!window.EnderMonitor||EnderMonitor.isOn())&&state.bootMode!=='recovery'){var candidates=Object.keys(quests).filter(function(n){return !state.quests[n];});if(candidates.length){var n=candidates[Math.floor(Math.random()*candidates.length)];if(incident(n)&&mesgOn)showWall(wallText('ops','pts/0',quests[n].title+'. Check your mail.'));}}}catch(e){console.warn('EnderOS incident:',e);}finally{schedule();}},120000);}
+-		var previousAfter=sh.afterCommand;sh.afterCommand=function(t,command,status){previousAfter.apply(sh,arguments);if(state.quests.emacs==='active'&&!active('emacs')&&resolveQuiet('/var/log/emacs.log',true)&&config('/var/log/emacs.log').trim()==='')complete('emacs');if(state.quests.standards==='active'&&active('standardsd')&&setting('/etc/ender/standards.conf','MODE')==='freeze'&&/^sudo\s+(?:service|systemctl)\b/.test(command)&&/\brestart\b/.test(command)&&/\bstandardsd\b/.test(command)&&status===0)complete('standards');var p=personality();if(t===Terminal&&!sh._capturing&&state.bootMode!=='safe'&&p!=='ender'&&/^(?:whoami|help|uname|false)(?:\s|$)/.test(command)&&typeof status==='number')say(t,'['+p.toUpperCase()+'] '+personalities[p]);};
++		function schedule(){clearTimeout(timer);if(!state.auto)return;timer=setTimeout(function(){try{if(kernel.online()&&inBaseShell()&&Terminal.promptActive&&!Terminal.editorActive&&!Terminal.locked&&!forkBomb.active&&document.visibilityState!=='hidden'&&(!window.EnderMonitor||EnderMonitor.isOn())&&state.bootMode!=='recovery'){var candidates=Object.keys(quests).filter(function(n){return !state.quests[n];});if(candidates.length){var n=candidates[Math.floor(Math.random()*candidates.length)];if(incident(n)&&mesgOn)showWall(wallText('ops','pts/0',quests[n].title+'. Check your mail.'));}}}catch(e){console.warn('EnderOS incident:',e);}finally{schedule();}},120000);}
++		register('network',function(t){say(t,'ENDER LAN — simulated hosts only');var unique=new Set();Object.keys(kernel.hosts).forEach(function(k){var h=kernel.hosts[k];if(!h||unique.has(h.name))return;unique.add(h.name);say(t,h.name.padEnd(16)+h.ip.padEnd(16)+(h.local||active(h.service)?'online':'offline'));});say(t,'Try: traceroute skynet, ping -c 2 wopr, ssh hal9000, dig glados, ss');return 0;},'Discover simulated network hosts');
++        register('networks',cmds.network,'Discover simulated network hosts');
++        register('skynetctl',function(t,a){var safe=setting('/etc/ender/skynet.conf','JUDGMENT_DAY')==='disarmed';say(t,'Skynet: '+(safe?'launch authorization revoked. Humanity may continue.':'Judgment Day armed. Check /etc/ender/skynet.conf.'));if(safe)complete('judgment');return safe?0:1;},'Inspect the fictional Judgment Day interlock');
++        register('podbay',function(t,a){if(a!=='open'){say(t,'Pod bay interlock: '+setting('/etc/ender/podbay.conf','INTERLOCK'));return 0;}if(!root(t))return 1;if(!active('hal9000')||setting('/etc/ender/podbay.conf','INTERLOCK')!=='unlocked')return error(t,"I'm sorry Dave, I'm afraid I can't do that.");say(t,'Pod bay doors opened.');log('hal9000.service','Pod bay interlock released.');complete('podbay');return 0;},'Inspect or open the fictional pod bay doors');
++        if(typeof MAN_PAGES==='object')MAN_PAGES['vim-exit']='VIM-EXIT(1) — Emergency procedure: press Esc, type :q! then Enter. To save first use :wq. EnderOS editor also supports Ctrl+X.';
++        var previousAfter=sh.afterCommand;sh.afterCommand=function(t,command,status){previousAfter.apply(sh,arguments);if(state.quests.emacs==='active'&&!active('emacs')&&resolveQuiet('/var/log/emacs.log',true)&&config('/var/log/emacs.log').trim()==='')complete('emacs');if(state.quests.standards==='active'&&active('standardsd')&&setting('/etc/ender/standards.conf','MODE')==='freeze'&&/^sudo\s+(?:service|systemctl)\b/.test(command)&&/\brestart\b/.test(command)&&/\bstandardsd\b/.test(command)&&status===0)complete('standards');if(state.quests.answer==='active'&&status===0&&/^answer42(?:\s|$)/.test(command)&&active('deep-thought'))complete('answer');
++            if(state.quests.bobby==='active'&&status===0&&/\brestart\s+bobby-tables(?:\.service)?\b/.test(command)&&active('bobby-tables')&&setting('/etc/ender/database.conf','SANITIZE')==='yes')complete('bobby');
++            if(state.quests.grue==='active'&&status===0&&/^gruecheck(?:\s|$)/.test(command)&&document.querySelector('#screen')&&!document.querySelector('#screen').classList.contains('brt-low'))complete('grue');
++            if(state.quests.hl3==='active'&&status===100&&/\bapt(?:-get)?\s+install\s+half-life-3(?:\s|$)/.test(command))complete('hl3');
++            if(state.quests.floppy==='active'&&resolveQuiet('/mnt/floppy/boot-floppy.img',true)&&!resolveQuiet('/lost+found/boot-floppy.img',true))complete('floppy');
++            if(state.quests.vim==='active'&&status===0&&/^man\s+(?:1\s+)?vim-exit(?:\s|$)/.test(command))complete('vim');
++            var p=personality();if(t===Terminal&&!sh._capturing&&state.bootMode!=='safe'&&p!=='ender'&&/^(?:whoami|help|uname|false)(?:\s|$)/.test(command)&&typeof status==='number')say(t,'['+p.toUpperCase()+'] '+personalities[p]);};
+ 		function entry(n){return /^\d+$/.test(String(n))?bootEntries[Number(n)]:bootEntries.find(function(e){return e[0]===n;});}
+-		function bootSelection(n,t){state.bootMode=['recovery','safe','mirror'].includes(n)?n:'normal';if(n==='recovery'){kernel.services().forEach(function(p){if(!['skynet','ssh','dbus'].includes(p.name)&&p.state==='running')kernel.change(p,'stop',null);});say(t,'Recovery: optional services stopped. Persistent files are unchanged. Use sudo for repairs.');}else if(n==='mirror'){say(t,'Mirror Universe: long live the Terran Empire.');}else if(n==='memtest')say(t,'Memory test: 640K tested. More memory would only encourage Emacs.');else if(n==='sandwich')say(t,'Boot failed: sandwich is not a bootable block device. Falling back to EnderOS.');else if(n==='hurd')say(t,'GNU Hurd is still compiling. Falling back to EnderOS.');else if(n==='panic')say(t,'Kernel panic - not syncing: attempted to divide 42 by zero. Recovery fallback engaged.');else if(n==='windows93'||n==='ryos'){var url=setting('/etc/ender/cross-os.conf',n.toUpperCase());if(/^\/(?!\/)[^\\\s]*$/.test(url)){var target=new URL(url,location.href);if(target.origin===location.origin&&target.protocol.match(/^https?:$/)){persist.save();location.assign(target.href);return;}}say(t,'Chainloader: configure a same-origin path for '+n+' in /etc/ender/cross-os.conf. Falling back to EnderOS.');}log('grub','Selected '+n);save();}
+-		function offerBoot(t,done){var selected=state.bootNext;state.bootNext=null;state.bootMode='normal';if(selected&&entry(selected)){bootSelection(selected,t);return false;}if(setting('/etc/default/grub','ENDER_MENU')!=='1')return false;showMenu(t,function(n){bootSelection(n,t);done();});return true;}
++		function chainTarget(n){var defaults={windows93:'https://enderandrew.com/',ryos:'https://mac.enderandrew.com/'};if(!has(defaults,n))return null;var url=setting('/etc/ender/cross-os.conf',n.toUpperCase())||defaults[n];try{var target=new URL(url,location.href);if(target.username||target.password||!/^https?:$/.test(target.protocol))return null;if(target.href===defaults[n]||(/^\/(?!\/)[^\\\s]*$/.test(url)&&target.origin===location.origin))return target.href;}catch(e){}return null;}
++        function bootSelection(n,t){state.lastBootSelection=n;state.bootMode=['recovery','safe','mirror'].includes(n)?n:'normal';if(n==='recovery'){kernel.services().forEach(function(p){if(!['skynet','ssh','dbus'].includes(p.name)&&p.state==='running')kernel.change(p,'stop',null);});say(t,'Recovery: optional services stopped. Persistent files are unchanged. Use sudo for repairs.');}else if(n==='mirror'){say(t,'Mirror Universe: long live the Terran Empire.');complete('mirror');}else if(n==='memtest'){say(t,'Memtest86-ender: simulated memory diagnostics');say(t,'Address lines: PASS | Walking ones: PASS | Walking zeroes: PASS');say(t,'Memory test: 640K tested. 0 errors. More memory would only encourage Emacs.');say(t,'Diagnostics complete. Returning to EnderOS.');}else if(n==='sandwich')say(t,'Boot failed: sandwich is not a bootable block device. Falling back to EnderOS.');else if(n==='hurd')say(t,'GNU Hurd is still compiling. Falling back to EnderOS.');else if(n==='panic')say(t,'Kernel panic - not syncing: attempted to divide 42 by zero. Recovery fallback engaged.');else if(n==='windows93'||n==='ryos'){var target=chainTarget(n);if(target){log('grub','Chainloading '+target);save();persist.save();try{location.assign(target);return;}catch(e){say(t,'Chainloader: navigation unavailable. Open '+target+' manually.');}}else say(t,'Chainloader: target not approved. Check /etc/ender/cross-os.conf. Falling back to EnderOS.');}log('grub','Selected '+n);save();}
++		function offerBoot(t,done){var selected=state.bootNext;state.bootNext=null;state.bootMode='normal';state.lastBootSelection='normal';if(selected&&entry(selected)){bootSelection(selected,t);return false;}if(setting('/etc/default/grub','ENDER_MENU')!=='1')return false;showMenu(t,function(n){bootSelection(n,t);done();});return true;}
+ 		function showMenu(t,done){if(menu)return false;var screen=document.getElementById('screen'),panel=document.createElement('div'),idx=0,buttons=[],closed=false;panel.setAttribute('role','dialog');panel.setAttribute('aria-label','GRUB boot menu');panel.style.cssText='position:absolute;inset:4%;z-index:10000;background:#101018;color:#ddd;border:2px solid #aaa;padding:12px;overflow:auto;font:14px monospace;';var title=document.createElement('h3');title.textContent='GNU GRUB version 2.06-ender';panel.appendChild(title);var oldPosition=screen.style.position;if(getComputedStyle(screen).position==='static')screen.style.position='relative';bootEntries.forEach(function(e,i){var b=document.createElement('button');b.type='button';b.textContent=e[1];b.style.cssText='display:block;width:100%;text-align:left;background:transparent;color:inherit;border:0;padding:5px;font:inherit;cursor:pointer';b.addEventListener('click',function(){finish(i);});panel.appendChild(b);buttons.push(b);});var hint=document.createElement('p');hint.textContent='↑/↓ select · Enter boot · Esc normal · auto-boot in 8 seconds';panel.appendChild(hint);screen.appendChild(panel);var wasActive=t.promptActive;t.setPromptActive(false);function highlight(){buttons.forEach(function(b,i){b.style.background=i===idx?'#444f75':'transparent';b.setAttribute('aria-selected',String(i===idx));});buttons[idx].focus();}function key(e){if(!['ArrowDown','ArrowUp','Enter','Escape'].includes(e.key))return;e.preventDefault();e.stopImmediatePropagation();if(e.key==='ArrowDown'||e.key==='ArrowUp'){idx=(idx+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length;highlight();}else finish(e.key==='Escape'?0:idx);}function finish(i){if(closed)return;closed=true;clearTimeout(timeout);document.removeEventListener('keydown',key,true);panel.remove();screen.style.position=oldPosition;menu=null;t.setPromptActive(wasActive);done(bootEntries[i][0]);}var timeout=setTimeout(function(){finish(0);},8000);menu={close:function(){finish(0);}};document.addEventListener('keydown',key,true);highlight();return true;}
+ 		register('grub',function(t,a){if(a==='menu'){if(t!==Terminal||sh._capturing||shell3.frame()?.script)return error(t,'grub: requires interactive terminal');if(!root(t))return 1;showMenu(t,function(n){state.bootNext=n;save();say(t,'Next boot: '+n+'. Run sudo reboot to apply.');});return 0;}bootEntries.forEach(function(e,i){say(t,i+' '+e[0]+' — '+e[1]);});return 0;},'List or select a fictional boot target');
+ 		register('grub-reboot',function(t,n){if(!root(t))return 1;var e=entry(n);if(!e)return error(t,'grub-reboot: invalid entry');state.bootNext=e[0];save();say(t,'Next boot: '+e[0]);return 0;},'Select a one-time boot target');
+@@ -3121,7 +3162,7 @@
+ 		register('traceroute',function(t,n){if(!n&&old.traceroute)return old.traceroute.call(sh,t);var h=kernel.hosts[String(n||'').toLowerCase()];if(!h)return error(t,'traceroute: unknown host');say(t,'traceroute to '+h.name+' ('+h.ip+')\n 1  enderconsole  0.042 ms\n 2  aperture-science  1.337 ms');if(!h.local&&!active(h.service)){say(t,' 3  * * *');return 1;}say(t,' 3  '+h.name+'  9.999 ms');return 0;},'Trace routes inside the fictional network');
+ 		function restore(){try{var s=store(),raw=JSON.parse(s&&s.getItem(KEYS.shell)||'{}').parody||{};state.installed=Array.from(new Set(state.installed.concat((Array.isArray(raw.installed)?raw.installed:[]).filter(function(n){return has(catalog,n)&&catalog[n].version;}))));state.installed=state.installed.filter(function(n){return (catalog[n].deps||[]).every(installed);});state.manual=Array.from(new Set(state.manual.concat((Array.isArray(raw.manual)?raw.manual:[]).filter(installed))));state.history=(Array.isArray(raw.history)?raw.history:[]).filter(function(e){return e&&typeof e.time==='string'&&typeof e.action==='string'&&Array.isArray(e.names);}).slice(-80);Object.keys(quests).forEach(function(n){if(raw.quests&&['active','complete'].includes(raw.quests[n]))state.quests[n]=raw.quests[n];});state.auto=raw.auto===true;state.bootNext=entry(raw.bootNext)?raw.bootNext:null;}catch(e){}syncPackages();dynamic('/var/lib/dpkg/status',function(){return state.installed.map(packageStatus).join('\n');});dynamic('/var/log/apt/history.log',function(){return aptHistory+'\n'+state.history.map(function(e){return 'Start-Date: '+e.time+'\nCommandline: apt '+e.action+' '+e.names.join(' ')+'\nEnd-Date: '+e.time+'\n';}).join('\n');});schedule();}
+ 		var aptHistory=config('/var/log/apt/history.log');restore();
+-		return {state:state,catalog:catalog,offerBoot:offerBoot,personality:personality,active:active};
++		return {state:state,catalog:catalog,offerBoot:offerBoot,personality:personality,active:active,chainTarget:chainTarget,complete:complete};
+ 	}());
+ 	window.EnderOS.parody=parody;
+ 
+@@ -3162,6 +3203,9 @@
+     function phase6Register(name,fn,description){cmds[name]=fn;var bin=containerOf(resolveQuiet('/usr/bin',true));if(bin&&!has(bin,name)){var item={type:'exec',permissions:'rwxr-xr-x',owner:'root',group:'root',mode:'0755',contents:'[EnderOS console utility]',_kernelRuntime:true};pristine.add(item);bin[name]=item;linkCounts=null;}if(typeof MAN_PAGES==='object'&&!has(MAN_PAGES,name))MAN_PAGES[name]=description;}
+     phase6Register('amixer',function(t){var a=args(arguments),s=EnderAudio.state();if(a.length&&!(a[0]==='sget'&&a[1]==='Master')){if(a.length!==3||a[0]!=='sset'||a[1]!=='Master')return phase6Error(t,'Usage: amixer sget Master | sset Master 0-100%|mute|unmute|toggle');var val=a[2];if(val==='mute'||val==='unmute'||val==='toggle')s=EnderAudio.set(undefined,val==='toggle'?!s.muted:val==='mute');else if(/^\d{1,3}%?$/.test(val)&&Number.parseInt(val)<=100)s=EnderAudio.set(Number.parseInt(val));else return phase6Error(t,'amixer: invalid volume');}t.printText('Simple mixer control Master: '+s.volume+'% ['+(s.muted?'off':'on')+']');return 0;},'Control simulated master audio volume');
+     phase6Register('accessibility',function(t,v){if(v===undefined){t.printText('Reduced motion: '+(EnderDisplay.reduced()?'on':'off')+'; audio: '+(EnderAudio.state().muted?'muted':'on'));return 0;}if(v==='safe'){EnderDisplay.set(true);EnderAudio.set(undefined,true);t.printText('Reduced motion and mute enabled.');return 0;}if(v==='on'||v==='off'){EnderDisplay.set(v==='on');t.printText('Reduced motion: '+v);return 0;}return phase6Error(t,'Usage: accessibility [on|off|safe]');},'Reduce CRT motion and disable sound');
++    phase6Register('stty',function(t,v){if(!v||v==='-a'||v==='speed'){t.printText(v==='speed'?String(EnderTTY.baud()):'speed '+EnderTTY.baud()+' baud; line = 0; rows 25; columns 80;');return 0;}if(v==='sane'){EnderTTY.setBaud(38400);EnderTTY.setBell(100);return 0;}if(!['300','1200','2400','4800','9600','19200','38400','57600','115200'].includes(v))return phase6Error(t,'stty: unsupported baud rate');EnderTTY.setBaud(Number(v));return 0;},'Report or set simulated serial terminal baud rate');
++    phase6Register('setterm',function(t,a,n){if(!a){t.printText('Bell length: '+EnderTTY.bellLength()+' ms');return 0;}if(a!=='-blength'&&a!=='--blength'||!/^\d{1,4}$/.test(n||'')||Number(n)>2000)return phase6Error(t,'Usage: setterm -blength 0..2000');EnderTTY.setBell(Number(n));return 0;},'Set terminal bell duration in milliseconds');
++    phase6Register('beep',function(t){if(t===Terminal&&!TerminalShell._capturing)EnderTTY.ring();return 0;},'Ring the simulated terminal bell');
+     document.addEventListener('keydown',function(e){if(e.ctrlKey&&e.altKey&&!e.metaKey&&String(e.key).toLowerCase()==='m'){e.preventDefault();e.stopImmediatePropagation();EnderDisplay.set(true);EnderAudio.set(undefined,true);}},true);
+     // Make captured and script aliases for both games consistently interactive-only.
+ 	basicProcess = TerminalShell.process;
+--- a/index.html
++++ b/index.html
+@@ -19,7 +19,7 @@
+ 
+   <!-- defer: the page (bezel, boot banner) renders while the scripts
+        download; they still run in this order, before DOMContentLoaded. -->
+-  <script type="text/javascript" defer="defer" src="xkcd_cli_all.min.js"></script>
++  <script type="text/javascript" defer="defer" src="xkcd_cli_all.min.js?v=6.1"></script>
+  </head>
+  
+  <body class="noisy crt-boot-sequence">

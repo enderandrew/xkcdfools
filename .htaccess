@@ -1,0 +1,7 @@
+<IfModule pagespeed_module>
+  ModPagespeed off
+</IfModule>
+# Header always unset X-Frame-Options
+Header always unset X-Frame-Options
+# Header always set X-Frame-Options ALLOWALL
+Header always set X-Frame-Options "ALLOW-FROM *.enderandrew.com"

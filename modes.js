@@ -156,6 +156,11 @@ window.Modes = (function () {
 
 		var changes = modeInstance._britishChanges;
 		var observer = new MutationObserver(function (mutations) {
+			if (mutations.some(function (m) { return m.removedNodes.length; })) {
+				var write = 0;
+				for (var i = 0; i < changes.length; i++) { if (display.contains(changes[i][0])) changes[write++] = changes[i]; }
+				changes.length = write;
+			}
 			mutations.forEach(function (m) {
 				m.addedNodes.forEach(function (node) { walkAndBritishify(node, changes); });
 			});
@@ -367,7 +372,7 @@ window.Modes = (function () {
 				var audio = new Audio('modem.mp3');
 				audio.loop = true;
 				audio.volume = 0.35;
-				audio.play().catch(function () {});
+				playSound(audio);
 				this._audio = audio;
 			} catch (e) { /* audio unavailable; the show goes on silently */ }
 		},
@@ -518,14 +523,19 @@ window.Modes = (function () {
 			this._lastScroll = screen ? screen.scrollTop : 0;
 			this._lastTime = performance.now();
 
-			this._tick = function () {
-				self._vx = (self._vx + -0.07 * self._x) * 0.96;
+			this._tick = function (now) {
+                self._acc=(self._acc||0)+Math.min(67,Math.max(0,now-(self._tickTime||now-16.67)));
+                var steps=Math.min(4,Math.floor(self._acc/16.67));self._acc-=steps*16.67;self._tickTime=now;
+                for(var i=0;i<steps;i++){
+                    self._vx = (self._vx + -0.07 * self._x) * 0.96;
 				self._vy = (self._vy + -0.07 * self._y) * 0.96;
 				self._x += self._vx;
 				self._y += self._vy;
-				var img = lastComic();
-				if (img) {
-					img.style.transform = 'rotateX(' + Math.max(-80, Math.min(80, self._y)) +
+                }
+                var img = self._springImg;
+                if(img && !img.isConnected){img.style.transform='';self._springImg=null;img=null;}
+                if (img) {
+                    img.style.transform = 'rotateX(' + Math.max(-80, Math.min(80, self._y)) +
 						'deg) rotateY(' + Math.max(-80, Math.min(80, -self._x)) + 'deg)';
 				}
 				if (Math.abs(self._vx) > 0.01 || Math.abs(self._vy) > 0.01 ||
@@ -539,14 +549,15 @@ window.Modes = (function () {
 			};
 
 			this._onScroll = function () {
-				var now = performance.now();
+                var img=lastComic();if(self._springImg!==img){if(self._springImg)self._springImg.style.transform='';self._springImg=img;}
+                var now = performance.now();
 				var dt = now - self._lastTime;
 				if (dt > 0 && screen) {
 					self._vy += (screen.scrollTop - self._lastScroll) / dt * 16 * 0.02;
 				}
 				if (screen) self._lastScroll = screen.scrollTop;
 				self._lastTime = now;
-				if (!self._raf) self._raf = requestAnimationFrame(self._tick);
+				if (!self._raf) {self._tickTime=0;self._acc=0;self._raf = requestAnimationFrame(self._tick);}
 			};
 
 			if (screen) screen.addEventListener('scroll', this._onScroll);
@@ -557,6 +568,7 @@ window.Modes = (function () {
 			if (this._raf) cancelAnimationFrame(this._raf);
 			this._raf = null;
 			comics().forEach(function (img) { img.style.transform = ''; });
+            this._springImg=null;
 		}
 	});
 
@@ -665,8 +677,13 @@ window.Modes = (function () {
 			if (this._timer) clearTimeout(this._timer);
 			this._raf = this._timer = null;
 			if (this._wrap && this._img && this._placeholder) {
-				this._placeholder.parentNode.insertBefore(this._img, this._placeholder);
-				this._placeholder.remove();
+				// `clear` empties #display while the plane is up, taking the
+				// placeholder with it; then there is nowhere to put the comic
+				// back, and the wrapper just has to go.
+				if (this._placeholder.parentNode) {
+					this._placeholder.parentNode.insertBefore(this._img, this._placeholder);
+					this._placeholder.remove();
+				}
 				this._wrap.remove();
 			}
 			this._wrap = this._img = this._placeholder = null;
@@ -761,17 +778,16 @@ window.Modes = (function () {
 			probe.crossOrigin = 'anonymous';
 			this._probe = probe;
 			probe.onload = function () {
-				if (self._probe !== probe) return;
+				if (self._probe !== probe || !img.isConnected || self._canvas) return;
 				if (!paint(probe)) img.classList.add('stained-glass-fallback');
 			};
-			probe.onerror = function () { img.classList.add('stained-glass-fallback'); };
+			probe.onerror = function () { if (self._probe === probe && img.isConnected) img.classList.add('stained-glass-fallback'); };
 			probe.src = img.src;
-			if (probe.complete && probe.naturalWidth) {
-				if (!paint(probe)) img.classList.add('stained-glass-fallback');
-			}
+			if (probe.complete && probe.naturalWidth) probe.onload();
 		},
 		off: function () {
 			removeBody('mode-stainedglass');
+			if (this._probe) { this._probe.onload = null; this._probe.onerror = null; }
 			this._probe = null;
 			if (this._canvas) { this._canvas.remove(); this._canvas = null; }
 			if (this._img) {
@@ -839,12 +855,31 @@ window.Modes = (function () {
 		}
 	});
 
+    // Hardware-inspired text palettes, independent of the external CRT stylesheet.
+    function retro(name,fg,bg,blurb){return {name:name,blurb:blurb,on:function(){
+        var style=document.createElement('style');style.textContent='html body #screen, html body #screen #display, html body #screen #bottomline {background-color:'+bg+' !important;color:'+fg+' !important;} html body #screen #display *,html body #screen #prompt,html body #screen #lcommand,html body #screen #rcommand,html body #screen #cursor {color:'+fg+' !important;text-shadow:none !important;}';document.head.appendChild(style);this._style=style;
+    },off:function(){if(this._style)this._style.remove();this._style=null;}};}
+    def(retro('c64','#aaaaff','#3838a0','64K of RAM and absolutely no systemd.'));
+    def(retro('mda','#b9ffb3','#090d09','IBM monochrome display adapter. Colour is a luxury.'));
+    def(retro('cga','#55ffff','#000000','CGA cyan text. The other fifteen colours are on backorder.'));
+    function artifactMode(name,blurb,css){return {name:name,blurb:blurb,on:function(){var style=document.createElement('style');style.textContent=css;document.head.appendChild(style);this._style=style;},off:function(){if(this._style)this._style.remove();this._style=null;}};}
+    def(artifactMode('loose-cable','One of the RGB pins is having a bad day.', '#display,#bottomline {color:#f3a2ff!important;text-shadow:2px 0 #e13b76,-2px 0 #27b7bc!important;filter:contrast(.88) saturate(.65);} #display p,#prompt,#lcommand,#rcommand {text-shadow:2px 0 #e13b76,-2px 0 #27b7bc!important;}'));
+    def(artifactMode('burn-in','The previous owner really liked the login screen.', '#screen::after {content:"ENDER CONSOLE\\A LOGIN: _\\A\\A 0123456789";white-space:pre;position:absolute;inset:13% 8%;pointer-events:none;z-index:8;opacity:.11;font: bold 22px monospace;color:#b8f9a3;text-shadow:0 0 5px currentColor;}'));
+    window.EnderDisplay = (function(){
+        var query=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)'), reduced=query&&query.matches||false;
+        try{var raw=localStorage.getItem('ender_reduced_motion_v1');if(raw!==null)reduced=raw==='true';}catch(e){}
+        var style;
+        function apply(){document.documentElement.classList.toggle('ender-reduced-motion',reduced);if(reduced){if(window.EnderTTY)EnderTTY.flush();if(window.Modes)Modes.off();if(!style){style=document.createElement('style');style.textContent='.ender-reduced-motion *, .ender-reduced-motion *::before, .ender-reduced-motion *::after {animation-duration: 0.001ms !important;animation-iteration-count:1 !important;transition-duration:0.001ms !important;scroll-behavior:auto !important;} .ender-reduced-motion .piece.glow,.ender-reduced-motion .piece.scanlines,.ender-reduced-motion #display.scanlines::before,.ender-reduced-motion #display.scanlines::after {display:none !important;} .ender-reduced-motion #cursor {animation:none !important;}';document.head.appendChild(style);}}else if(style){style.remove();style=null;}}
+        function set(v){reduced=!!v;try{localStorage.setItem('ender_reduced_motion_v1',String(reduced));}catch(e){}apply();return reduced;}
+        return {set:set,reduced:function(){return reduced;},apply:apply};
+    }());
+
 	var active = null;
 
 	function find(name) {
 		name = String(name || '').toLowerCase().replace(/[\s_-]/g, '');
 		for (var i = 0; i < MODES.length; i++) {
-			if (MODES[i].name === name) return MODES[i];
+			if (MODES[i].name.replace(/[\s_-]/g,'') === name) return MODES[i];
 		}
 		return null;
 	}
@@ -852,6 +887,7 @@ window.Modes = (function () {
 	function set(name) {
 		var mode = find(name);
 		if (!mode) return null;
+        if(EnderDisplay.reduced()&&!['light','grayscale','greyscale','ink','c64','mda','cga'].includes(mode.name))return null;
 		if (active) {
 			try { active.off(); } catch (e) { /* never let a bad teardown wedge the shell */ }
 		}
@@ -865,14 +901,11 @@ window.Modes = (function () {
 
 	function next() {
 		var i = active ? MODES.indexOf(active) : 0;
-		return set(MODES[(i + 1) % MODES.length].name);
+		for(var k=1;k<=MODES.length;k++){var mode=set(MODES[(i+k)%MODES.length].name);if(mode)return mode;}return off();
 	}
 
 	function random() {
-		var pick;
-		do { pick = MODES[Math.floor(Math.random() * MODES.length)]; }
-		while (MODES.length > 1 && pick === active);
-		return set(pick.name);
+		var choices=MODES.filter(function(m){return m!==active&&(!EnderDisplay.reduced()||['light','grayscale','greyscale','ink','c64','mda','cga'].includes(m.name));});return set(choices[Math.floor(Math.random()*choices.length)].name);
 	}
 
 	return {
@@ -890,3 +923,4 @@ window.Modes = (function () {
 // waking up inside Darkest Mode with no memory of how you got there is
 // a worse joke than it sounds.
 Phosphor.restore();
+EnderDisplay.apply();

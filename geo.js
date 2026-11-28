@@ -19,23 +19,23 @@ window.Geo = (function () {
 	'use strict';
 
 	var LOC_CACHE = 'ender_geo_loc_v1';
-	var locPromise = null;
+	var locPromise = null, locExpires = 0;
+	var TTL = 30 * 60 * 1000;
+	function validLoc(loc) { return loc && typeof loc.lat === "number" && Number.isFinite(loc.lat) && Math.abs(loc.lat) <= 90 && typeof loc.lon === "number" && Number.isFinite(loc.lon) && Math.abs(loc.lon) <= 180; }
 
 	/* ---------- tiny fetch helper with a timeout ---------- */
 
 	function getJSON(url, ms) {
 		var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-		var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, ms || 6000) : null;
-		var opts = ctrl ? { signal: ctrl.signal } : {};
-
-		return fetch(url, opts).then(function (res) {
-			if (timer) clearTimeout(timer);
+		var timer;
+		var request = fetch(url, ctrl ? { signal: ctrl.signal } : {}).then(function (res) {
 			if (!res.ok) throw new Error('HTTP ' + res.status + ' from ' + url);
 			return res.json();
-		}, function (err) {
-			if (timer) clearTimeout(timer);
-			throw err;
 		});
+		var timeout = new Promise(function (_, reject) {
+			timer = setTimeout(function () { if (ctrl) ctrl.abort(); reject(new Error('Request timed out')); }, ms || 6000);
+		});
+		return Promise.race([request, timeout]).finally(function () { clearTimeout(timer); });
 	}
 
 	/* ---------- location providers, tried in order ----------
@@ -115,7 +115,7 @@ window.Geo = (function () {
 		var p = PROVIDERS[i];
 		return getJSON(p.url).then(function (data) {
 			var loc = p.parse(data);
-			if (!loc || loc.lat == null) throw new Error(p.name + ' returned no usable data');
+			if (!validLoc(loc)) throw new Error(p.name + ' returned no usable data');
 			loc.source = p.name;
 			return loc;
 		}).catch(function () {
@@ -124,18 +124,24 @@ window.Geo = (function () {
 	}
 
 	function locate() {
-		if (locPromise) return locPromise;
+		if (locPromise && (!locExpires || Date.now() < locExpires)) return locPromise;
+		locPromise = null; locExpires = 0;
 
 		try {
 			var cached = sessionStorage.getItem(LOC_CACHE);
 			if (cached) {
-				locPromise = Promise.resolve(JSON.parse(cached));
-				return locPromise;
+				var record = JSON.parse(cached);
+				if (validLoc(record.loc) && record.expires > Date.now()) {
+					locExpires = record.expires;
+					locPromise = Promise.resolve(record.loc);
+					return locPromise;
+				}
 			}
 		} catch (e) { /* private browsing, storage disabled — fall through */ }
 
 		locPromise = tryProviders(0).then(function (loc) {
-			try { sessionStorage.setItem(LOC_CACHE, JSON.stringify(loc)); } catch (e) {}
+			locExpires = Date.now() + TTL;
+			try { sessionStorage.setItem(LOC_CACHE, JSON.stringify({loc: loc, expires: locExpires})); } catch (e) {}
 			return loc;
 		}).catch(function (err) {
 			locPromise = null; // let the next call retry

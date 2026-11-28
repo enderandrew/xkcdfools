@@ -2,16 +2,44 @@
  * Super Star Trek - JavaScript Port for Web CLI
  * Original Concept: Mike Mayfield (1971)
  * Ported/Adapted for this specific Terminal architecture
- * 
- * Updates: Map alignment fixed via HTML encoding, Mirror Universe mode added, 
+ *
+ * Updates: Map alignment fixed via HTML encoding, Mirror Universe mode added,
  *          Wormholes, Romulans, Vulcans, and Docking mechanics added.
+ *
+ *          Each quadrant's sector map is generated once and then kept, so
+ *          SRS shows the same positions every time and torpedoes fly in
+ *          the direction you aim them. Enemies keep their own energy, so
+ *          phaser damage accumulates. Docking requires being next to the
+ *          starbase. Phase 6 keeps tactical commands in a dedicated foreground application.
  */
+
+// Shared foreground lifecycle for the two BASIC-style games. No command-table mutation.
+window.EnderApplications = (function () {
+    var active = null;
+    function leave(term) {
+        if (!active) return false;
+        var a = active; active = null;
+        if (TerminalShell.process === a.route) TerminalShell.process = a.previous;
+        term.setPrompt(a.prompt);
+        return true;
+    }
+    function enter(term, name, prompt, input) {
+        if (active) leave(term);
+        var a = {name:name, previous:TerminalShell.process, prompt:term.config.prompt};
+        a.route = function(t, command) {
+            if (active !== a) return 1;
+            try { return input(t, String(command).trim()); }
+            catch (e) { leave(t); t.printError(name + ': ' + e.message); return 1; }
+        };
+        active = a; TerminalShell.process = a.route; term.setPrompt(prompt);
+    }
+    return {enter:enter, leave:leave, current:function(){return active && active.name;},
+        interrupt:function(term){if(!leave(term))return false;term.printText('Application interrupted. Use resume to restore a saved game.');return true;}};
+}());
 
 var StarTrek = {
     state: null,
-    originalProcess: null,
-    originalPrompt: null,
-    
+
     // Configuration
     config: {
         galaxySize: 8,
@@ -23,42 +51,55 @@ var StarTrek = {
         romulanEnergy: 400
     },
 
+    // Numpad-style course vectors: [dx, dy] in sector cells.
+    vectors: {
+        8: [0, -1], 2: [0, 1], 4: [-1, 0], 6: [1, 0],
+        7: [-1, -1], 9: [1, -1], 1: [-1, 1], 3: [1, 1]
+    },
+
     // Wrappers to handle command-line arguments correctly
     gameCommands: {
-        'nav': function(term) { 
+        'nav': function(term) {
             var args = Array.prototype.slice.call(arguments, 1).join(' ');
-            StarTrek.cmdNav(term, args); 
+            StarTrek.cmdNav(term, args);
         },
         'srs': function(term) { StarTrek.cmdSRS(term); },
         'lrs': function(term) { StarTrek.cmdLRS(term); },
-        'pha': function(term) { 
+        'pha': function(term) {
             var args = Array.prototype.slice.call(arguments, 1).join(' ');
-            StarTrek.cmdPhasers(term, args); 
+            StarTrek.cmdPhasers(term, args);
         },
-        'tor': function(term) { 
+        'tor': function(term) {
              var args = Array.prototype.slice.call(arguments, 1).join(' ');
-             StarTrek.cmdTorpedo(term, args); 
+             StarTrek.cmdTorpedo(term, args);
         },
-        'she': function(term) { 
+        'she': function(term) {
              var args = Array.prototype.slice.call(arguments, 1).join(' ');
-             StarTrek.cmdShields(term, args); 
+             StarTrek.cmdShields(term, args);
         },
         'dock': function(term) { StarTrek.cmdDock(term); },
         'com': function(term) { StarTrek.cmdComputer(term); },
         'quit': function(term) { StarTrek.endGame(term); },
-        'help': function(term) { 
+        'help': function(term) {
             term.print("TACTICAL COMPUTER COMMANDS:");
-            term.print("  NAV [1-9] [warp] : Navigate (1-9 is direction, 5 is hold)");
+            term.print("  NAV [1-9] [warp] : Navigate (numpad direction; warp below 1 moves within the quadrant)");
             term.print("  SRS              : Short Range Scan (Sector)");
             term.print("  LRS              : Long Range Scan (Quadrant)");
-            term.print("  PHA [energy]     : Fire Phasers");
-            term.print("  TOR [1-9]        : Fire Photon Torpedo");
-            term.print("  SHE [energy]     : Transfer Ship Energy to Shields");
-            term.print("  DOCK             : Restock at Starbase in current quadrant");
+            term.print("  PHA [energy]     : Fire Phasers (split between every enemy in the quadrant)");
+            term.print("  TOR [1-9]        : Fire Photon Torpedo in a numpad direction");
+            term.print("  SHE [energy]     : Set shield energy (taken from, or returned to, ship energy)");
+            term.print("  DOCK             : Restock at a Starbase you are next to");
             term.print("  COM              : Library Computer (Galactic Record)");
+            term.print("  HAIL             : Request energy from an adjacent Vulcan vessel (once)");
+            term.print("  WAIT             : Hold position and advance time");
+            term.print("  SAVE / SUSPEND   : Save mission / save and exit");
             term.print("  QUIT             : Resign Commission");
             term.print(" ");
-            term.print("LEGEND: <E> You  >B< Starbase  * Star  (@) Wormhole  (V) Vulcan");
+            term.print("      7 8 9");
+            term.print("      4 &lt;E&gt; 6     Directions are relative to the ship, like a numpad.");
+            term.print("      1 2 3");
+            term.print(" ");
+            term.print("LEGEND: &lt;E&gt; You  &gt;B&lt; Starbase  * Star  (@) Wormhole  (V) Vulcan");
             term.print("        +K+ Klingon/Fed Enemy  +R+ Romulan/Rebel Enemy");
         }
     },
@@ -68,39 +109,44 @@ var StarTrek = {
         term.print("  1. Prime Universe (USS Enterprise)");
         term.print("  2. Mirror Universe (ISS Enterprise)");
         term.print("Selection (1 or 2)?");
-        
-        // Hijack the shell to await user input for the menu
-        this.originalProcess = TerminalShell.process;
-        this.originalPrompt = term.config.prompt;
-        term.setPrompt('? ');
 
-        TerminalShell.process = function(t, cmd) {
-            var c = cmd.trim().toLowerCase();
-            if (c === '1' || c === 'prime') {
-                StarTrek.restoreShell(t);
-                StarTrek.init(t, 'prime');
-            } else if (c === '2' || c === 'mirror') {
-                StarTrek.restoreShell(t);
-                StarTrek.init(t, 'mirror');
-            } else if (c === 'quit' || c === 'exit') {
-                StarTrek.restoreShell(t);
-                t.print("Launch sequence aborted.");
-            } else {
-                t.print("Please select 1 for Prime or 2 for Mirror (or 'quit' to abort).");
-            }
-        };
+        term.printText("Type resume to load a saved mission.");
+        EnderApplications.enter(term, 'trek-menu', '? ', function(t, cmd) {
+            var c = cmd.toLowerCase();
+            if (c === 'resume') { if (EnderGameSaves.load(t, 'trek', StarTrek)) { EnderApplications.leave(t); StarTrek.activate(t); StarTrek.cmdSRS(t); } }
+            else if (c === '1' || c === 'prime' || c === '2' || c === 'mirror') {
+                EnderApplications.leave(t); StarTrek.init(t, c === '2' || c === 'mirror' ? 'mirror' : 'prime');
+            } else if (['quit','exit','q'].includes(c)) { EnderApplications.leave(t); t.printText('Launch sequence aborted.'); }
+            else t.printText('Please select 1, 2, resume or quit.');
+        });
     },
 
-    restoreShell: function(term) {
-        TerminalShell.process = this.originalProcess;
-        term.setPrompt(this.originalPrompt);
+    activate: function(term) {
+        EnderApplications.enter(term, 'trek', 'LCARS> ', function(t, command) {
+            var a = command.trim().split(/\s+/), name = a.shift().toLowerCase();
+            if (!name) return;
+            if (name === 'save' || name === 'suspend') { if (EnderGameSaves.save(t,'trek',StarTrek) && name === 'suspend') StarTrek.endGame(t); return; }
+            if (name === 'exit') name = 'quit';
+            if (name === 'hail') {
+                var q=StarTrek.currentQuadrant(), s=StarTrek.state, v=q.layout.find(function(o){return o.kind==='vulcan'&&Math.max(Math.abs(o.x-s.sector.x),Math.abs(o.y-s.sector.y))<=1;});
+                if(!v){t.printText('No Vulcan vessel in short-range communications distance.');return;}
+                s.energy=Math.min(StarTrek.config.energyStart,s.energy+300);s.stardate+=0.2;StarTrek.removeObject(q,v);
+                t.printText('Vulcan vessel transfers 300 energy units (up to capacity). Live long and prosper.');
+                if(!StarTrek.checkWinLoss(t))StarTrek.enemyTurn(t);return;
+            }
+            if (name === 'wait') { StarTrek.state.stardate += 0.2; if (!StarTrek.checkWinLoss(t)) StarTrek.enemyTurn(t); return; }
+            if (!Object.prototype.hasOwnProperty.call(StarTrek.gameCommands,name)) { t.printText('Unknown tactical command. Type help.'); return 1; }
+            return StarTrek.gameCommands[name].apply(StarTrek,[t].concat(a));
+        });
     },
 
     init: function(term, mode) {
+
+
         var isMirror = (mode && mode.toLowerCase() === 'mirror');
-        
+
         term.print("Initializing " + (isMirror ? "ISS" : "USS") + " Enterprise...");
-        
+
         this.state = {
             isMirror: isMirror,
             energy: this.config.energyStart,
@@ -111,7 +157,7 @@ var StarTrek = {
             condition: "GREEN",
             quadrant: { x: Math.floor(Math.random() * 8), y: Math.floor(Math.random() * 8) },
             sector: { x: Math.floor(Math.random() * 8), y: Math.floor(Math.random() * 8) },
-            galaxy: [], // 8x8 grid 
+            galaxy: [], // 8x8 grid
             enemiesTotal: 0,
             basesTotal: 0,
             stardate: 5200 + Math.floor(Math.random() * 100)
@@ -123,7 +169,7 @@ var StarTrek = {
             this.state.galaxy[x] = [];
             for(var y=0; y<8; y++) {
                 var k = 0, b = 0, s = 0, r = 0, v = 0, w = 0;
-                
+
                 // Spawn logic
                 if (Math.random() < 0.08) { k = Math.floor(Math.random()*3) + 1; } // Primary enemies
                 if (Math.random() < 0.03) { r = 1; } // Secondary tougher enemies (Romulans)
@@ -131,8 +177,8 @@ var StarTrek = {
                 if (Math.random() < 0.05) { v = 1; } // Friendly Vulcans
                 if (Math.random() < 0.04) { w = 1; } // Wormholes
                 s = Math.floor(Math.random() * 6) + 1; // Stars
-                
-                this.state.galaxy[x][y] = { k:k, b:b, s:s, r:r, v:v, w:w, scanned: false };
+
+                this.state.galaxy[x][y] = { k:k, b:b, s:s, r:r, v:v, w:w, scanned: false, layout: null };
                 this.state.enemiesTotal += (k + r);
             }
         }
@@ -170,23 +216,18 @@ var StarTrek = {
         term.print("you exactly 27 stardates to succeed.");
         term.print(" ");
         term.print("There are " + this.state.basesTotal + " " + faction + " Starbases in the region for refueling,");
-        term.print("restocking torpedoes, and repairs (Use DOCK command in their quadrant).");
+        term.print("restocking torpedoes, and repairs (Use DOCK when next to one).");
         term.print("==================================================================");
         term.print("TYPE 'help' FOR COMMANDS. GOOD LUCK, CAPTAIN.");
 
-        // Inject Commands into shell
-        for (var cmd in this.gameCommands) {
-            TerminalShell.commands[cmd] = this.gameCommands[cmd];
-        }
-
+        this.activate(term);
+        this.enterQuadrant();
         this.cmdSRS(term);
     },
 
     endGame: function(term) {
-        term.print("Terminal access restored to standard Linux operations.");
-        for (var cmd in this.gameCommands) {
-            delete TerminalShell.commands[cmd];
-        }
+        EnderApplications.leave(term);
+        term.printText("Terminal access restored to standard Linux operations.");
     },
 
     checkWinLoss: function(term) {
@@ -195,14 +236,16 @@ var StarTrek = {
             term.print(" CONGRATULATIONS CAPTAIN! THE GALAXY IS SAFE.");
             term.print(" You have saved the " + (this.state.isMirror ? "Terran Empire" : "Federation") + "!");
             term.print("**************************************************");
+            this.state.finished = true;
             this.endGame(term);
             return true;
         }
-        if (this.state.stardate > this.state.endStardate) {
+        if (this.state.stardate >= this.state.endStardate) {
             term.print("**************************************************");
             term.print(" TIME HAS RUN OUT. YOU HAVE FAILED.");
             term.print(" The region has been overrun by enemy forces.");
             term.print("**************************************************");
+            this.state.finished = true;
             this.endGame(term);
             return true;
         }
@@ -210,38 +253,93 @@ var StarTrek = {
             term.print("**************************************************");
             term.print(" CRITICAL FAILURE. SHIP DESTROYED.");
             term.print("**************************************************");
+            this.state.finished = true;
             this.endGame(term);
             return true;
         }
         return false;
     },
 
+    /* ---------- sector map ---------- */
+
+    currentQuadrant: function() {
+        return this.state.galaxy[this.state.quadrant.x][this.state.quadrant.y];
+    },
+
+    objectAt: function(layout, x, y) {
+        for (var i = 0; i < layout.length; i++) {
+            if (layout[i].x === x && layout[i].y === y) return layout[i];
+        }
+        return null;
+    },
+
+    // Builds the quadrant's sector map the first time you arrive and keeps
+    // it, then makes sure the ship isn't parked on top of anything.
+    enterQuadrant: function() {
+        var q = this.currentQuadrant();
+        var self = this;
+        if (!q.layout) {
+            q.layout = [];
+            var taken = {};
+            taken[this.state.sector.x + ',' + this.state.sector.y] = true;
+            var free = [];
+            for (var xx=0;xx<8;xx++) for(var yy=0;yy<8;yy++) if(!taken[xx+','+yy]) free.push([xx,yy]);
+            var place = function(obj) { var pos=free.splice(Math.floor(Math.random()*free.length),1)[0];obj.x=pos[0];obj.y=pos[1];q.layout.push(obj); };
+            for (var s = 0; s < q.s; s++) place({ kind: 'star' });
+            if (q.b > 0) place({ kind: 'base' });
+            for (var k = 0; k < q.k; k++) place({ kind: 'K', energy: this.config.klingonEnergy });
+            for (var r = 0; r < q.r; r++) place({ kind: 'R', energy: this.config.romulanEnergy });
+            for (var v = 0; v < q.v; v++) place({ kind: 'vulcan' });
+            for (var w = 0; w < q.w; w++) place({ kind: 'wormhole' });
+        }
+        // Arriving on an occupied cell (a revisit, or a wormhole exit):
+        // nudge the ship to the nearest free one.
+        if (this.objectAt(q.layout, this.state.sector.x, this.state.sector.y)) {
+            for (var y2 = 0; y2 < 8; y2++) {
+                for (var x2 = 0; x2 < 8; x2++) {
+                    if (!self.objectAt(q.layout, x2, y2)) {
+                        this.state.sector.x = x2;
+                        this.state.sector.y = y2;
+                        return;
+                    }
+                }
+            }
+        }
+    },
+
+    // Keeps the per-quadrant counts (used by LRS/COM) in step with the map.
+    syncCounts: function(q) {
+        q.k = q.layout.filter(function (o) { return o.kind === 'K'; }).length;
+        q.r = q.layout.filter(function (o) { return o.kind === 'R'; }).length;
+        q.b = q.layout.filter(function (o) { return o.kind === 'base'; }).length;
+        q.v = q.layout.filter(function(o){return o.kind==='vulcan';}).length;
+        q.w = q.layout.filter(function(o){return o.kind==='wormhole';}).length;
+    },
+
+    removeObject: function(q, obj) {
+        var i = q.layout.indexOf(obj);
+        if (i !== -1) q.layout.splice(i, 1);
+        this.syncCounts(q);
+    },
+
     cmdSRS: function(term) {
-        var q = this.state.galaxy[this.state.quadrant.x][this.state.quadrant.y];
+        var q = this.currentQuadrant();
         q.scanned = true;
-        
-        // Map padding perfectly aligns the grid since &lt; and &gt; 
+
+        // Map padding perfectly aligns the grid since &lt; and &gt;
         // are processed as HTML but rendered visually as single characters.
         var map = [];
         for(var i=0; i<8; i++) {
             map[i] = [" . "," . "," . "," . "," . "," . "," . "," . "];
         }
 
+        var enemyIcon = this.state.isMirror ? "+F+" : "+K+";
+        var altEnemyIcon = "+R+";
+        var icons = { star: " * ", base: "&gt;B&lt;", K: enemyIcon, R: altEnemyIcon, vulcan: "(V)", wormhole: "(@)" };
+
+        q.layout.forEach(function (o) { map[o.y][o.x] = icons[o.kind]; });
         // Place Enterprise (HTML Entity safe)
         map[this.state.sector.y][this.state.sector.x] = "&lt;E&gt;";
-
-        // Place elements
-        for(var s=0; s<q.s; s++) this.placeRandom(map, " * ");
-        if(q.b > 0) this.placeRandom(map, "&gt;B&lt;");
-        
-        // Place Enemies/Friends
-        var enemyIcon = this.state.isMirror ? "+F+" : "+K+";
-        var altEnemyIcon = this.state.isMirror ? "+R+" : "+R+";
-        
-        for(var k=0; k<q.k; k++) this.placeRandom(map, enemyIcon);
-        for(var r=0; r<q.r; r++) this.placeRandom(map, altEnemyIcon);
-        for(var v=0; v<q.v; v++) this.placeRandom(map, "(V)");
-        for(var w=0; w<q.w; w++) this.placeRandom(map, "(@)");
 
         // Print Display
         term.print("---------------------------------");
@@ -260,7 +358,7 @@ var StarTrek = {
             if (y===5) stat = "SHIELDS: " + Math.floor(this.state.shields);
             if (y===6) stat = "PHOTON TORPEDOES: " + this.state.torpedoes;
             if (y===7) stat = "ENEMIES REMAINING: " + this.state.enemiesTotal;
-            
+
             term.print(line + "   " + stat);
         }
         term.print("---------------------------------");
@@ -288,32 +386,37 @@ var StarTrek = {
         term.print("---------------------------------");
     },
 
-    placeRandom: function(map, char) {
-        var placed = false;
-        var attempts = 0;
-        while(!placed && attempts < 100) {
-            var rx = Math.floor(Math.random()*8);
-            var ry = Math.floor(Math.random()*8);
-            if (map[ry][rx] === " . ") {
-                map[ry][rx] = char;
-                placed = true;
-            }
-            attempts++;
+    // A starbase is usable only from one of the eight cells around it.
+    adjacentBase: function() {
+        var q = this.currentQuadrant();
+        var sx = this.state.sector.x, sy = this.state.sector.y;
+        for (var i = 0; i < q.layout.length; i++) {
+            var o = q.layout[i];
+            if (o.kind === 'base' && Math.abs(o.x - sx) <= 1 && Math.abs(o.y - sy) <= 1) return o;
         }
+        return null;
     },
 
     cmdDock: function(term) {
-        var q = this.state.galaxy[this.state.quadrant.x][this.state.quadrant.y];
-        if (q.b > 0) {
-            term.print("Docking sequence initiated...");
-            this.state.energy = this.config.energyStart;
-            this.state.torpedoes = this.config.torpedoStart;
-            term.print("Energy and Torpedoes restored to maximum capacity.");
-            this.state.docked = true;
-            this.state.condition = "DOCKED";
-        } else {
+        var q = this.currentQuadrant();
+        if (q.b === 0) {
             term.print("Sensors detect no starbases in this quadrant.");
+            return;
         }
+        if (!this.adjacentBase()) {
+            term.print("Starbase is out of docking range. Maneuver next to it first (NAV with warp below 1).");
+            return;
+        }
+        term.print("Docking sequence initiated...");
+        this.state.stardate += 0.2;
+        if(this.checkWinLoss(term))return;
+        this.state.energy = this.config.energyStart;
+        this.state.shields = 0;
+        this.state.torpedoes = this.config.torpedoStart;
+        term.print("Energy and Torpedoes restored to maximum capacity.");
+        term.print("Starbase shields now protect the Enterprise.");
+        this.state.docked = true;
+        this.state.condition = "DOCKED";
     },
 
     cmdNav: function(term, args) {
@@ -322,9 +425,9 @@ var StarTrek = {
              return;
         }
 
-        var argsArray = args.split(' ');
-        var dir = parseInt(argsArray[0]);
-        var warp = parseFloat(argsArray[1]);
+        var argsArray = args.trim().split(/\s+/);
+        var dir = /^[1-9]$/.test(argsArray[0]) ? Number(argsArray[0]) : NaN;
+        var warp = argsArray.length === 2 && /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(argsArray[1]) ? Number(argsArray[1]) : NaN;
 
         if (isNaN(dir) || isNaN(warp)) {
             term.print("Usage: NAV [direction 1-9] [warp factor 0.1-8.0]");
@@ -332,22 +435,20 @@ var StarTrek = {
         }
 
         if (warp > 8) { term.print("Engineer Scott: 'She won't take it captain!'"); return; }
-        if (this.state.energy < (warp * 20)) { term.print("Insufficient Energy."); return; }
+        // Zero or negative warp used to *refund* energy (energy -= warp*20).
+        if (warp < 0.1) { term.print("Warp factor must be between 0.1 and 8.0."); return; }
 
-        var vectors = {
-            8: [0, -1], 2: [0, 1], 4: [-1, 0], 6: [1, 0],
-            7: [-1, -1], 9: [1, -1], 1: [-1, 1], 3: [1, 1],
-            5: [0, 0]
-        };
-
-        var v = vectors[dir];
+        var v = this.vectors[dir];
+        if (dir === 5) { term.print("Holding position."); this.state.stardate += 0.2; if (!this.checkWinLoss(term)) this.enemyTurn(term); return; }
         if (!v) { term.print("Invalid direction. Use numpad keys (1-9)."); return; }
+
+        if (this.state.energy < (warp * 20)) { term.print("Insufficient Energy."); return; }
 
         this.state.energy -= Math.floor(warp * 20);
         this.state.docked = false; // Undock on movement
-        
-        var q = this.state.galaxy[this.state.quadrant.x][this.state.quadrant.y];
-        
+
+        var q = this.currentQuadrant();
+
         // Wormhole hazard check
         if (q.w > 0 && Math.random() < 0.15) {
             term.print("WARNING! Caught in gravitational anomaly! Pulled into Wormhole!");
@@ -356,138 +457,168 @@ var StarTrek = {
             this.state.sector.x = Math.floor(Math.random() * 8);
             this.state.sector.y = Math.floor(Math.random() * 8);
             this.state.stardate += 0.5;
+            this.enterQuadrant();
             this.cmdSRS(term);
-            this.enemyTurn(term);
+            if (!this.checkWinLoss(term)) this.enemyTurn(term);
             return;
         }
-        
+
         if (warp < 1) {
-            // Intra-sector move
-            var sx = this.state.sector.x + Math.round(v[0] * (warp*10));
-            var sy = this.state.sector.y + Math.round(v[1] * (warp*10));
-            
-            if (sx >= 0 && sx < 8 && sy >= 0 && sy < 8) {
-                this.state.sector.x = sx;
-                this.state.sector.y = sy;
-                term.print("Maneuver complete.");
-            } else {
+            // Intra-quadrant move, one cell at a time; anything in the way
+            // stops the ship in front of it.
+            var steps = Math.max(1, Math.round(warp * 10));
+            var moved = 0;
+            var blocked = null;
+            for (var i = 0; i < steps; i++) {
+                var nx = this.state.sector.x + v[0];
+                var ny = this.state.sector.y + v[1];
+                if (nx < 0 || nx > 7 || ny < 0 || ny > 7) { blocked = 'edge'; break; }
+                var obstacle = this.objectAt(q.layout, nx, ny);
+                if (obstacle) { blocked = obstacle; break; }
+                this.state.sector.x = nx;
+                this.state.sector.y = ny;
+                moved++;
+            }
+            if (blocked === 'edge') {
                 term.print("Warp engines cut out at sector limit.");
+            } else if (blocked) {
+                var names = { star: 'a star', base: 'the starbase', K: 'an enemy vessel', R: 'an enemy vessel', vulcan: 'a Vulcan ship', wormhole: 'a wormhole' };
+                term.print("Navigation halted after " + moved + " sector" + (moved === 1 ? "" : "s") + ": " + names[blocked.kind] + " is in the way.");
+            } else {
+                term.print("Maneuver complete.");
             }
             this.state.stardate += 0.1;
+            this.cmdSRS(term);
         } else {
             // Inter-quadrant move
             var qdx = Math.round(v[0] * warp);
             var qdy = Math.round(v[1] * warp);
-            
+
             this.state.quadrant.x += qdx;
             this.state.quadrant.y += qdy;
-            
+
             // Bounds check galaxy
             if (this.state.quadrant.x < 0) this.state.quadrant.x = 0;
             if (this.state.quadrant.x > 7) this.state.quadrant.x = 7;
             if (this.state.quadrant.y < 0) this.state.quadrant.y = 0;
             if (this.state.quadrant.y > 7) this.state.quadrant.y = 7;
-            
+
             // Random sector arrival
             this.state.sector.x = Math.floor(Math.random()*8);
             this.state.sector.y = Math.floor(Math.random()*8);
-            
+            this.enterQuadrant();
+
             term.print("Entering Quadrant " + (this.state.quadrant.x+1) + "," + (this.state.quadrant.y+1));
             this.state.stardate += 1;
             this.cmdSRS(term);
         }
-        
+
         if (!this.checkWinLoss(term)) {
             this.enemyTurn(term);
         }
     },
 
     cmdPhasers: function(term, args) {
-        var amount = parseInt(args);
+        var amount = /^\d+$/.test(args) && Number.isSafeInteger(Number(args)) ? Number(args) : NaN;
         if (isNaN(amount)) { term.print("Usage: PHA [energy amount]"); return; }
         if (amount > this.state.energy) { term.print("Insufficient energy."); return; }
-        if (amount <= 0) { return; }
-        
-        this.state.energy -= amount;
-        
-        var q = this.state.galaxy[this.state.quadrant.x][this.state.quadrant.y];
-        var totalEnemies = q.k + q.r;
-        
-        if (totalEnemies > 0) {
-            var damagePerEnemy = Math.floor(amount / totalEnemies); 
-            term.print("Phasers fired! " + damagePerEnemy + " units hit each enemy.");
-            
-            var kills = 0;
-            if (q.k > 0 && damagePerEnemy > this.config.klingonEnergy) {
-                term.print("Primary enemy vessel destroyed.");
-                kills += q.k;
-                q.k = 0;
-            }
-            if (q.r > 0 && damagePerEnemy > this.config.romulanEnergy) {
-                term.print("Secondary enemy vessel destroyed.");
-                kills += q.r;
-                q.r = 0;
-            }
+        if (amount <= 0) { term.printText("Phaser energy must be positive."); return; }
 
-            if (kills > 0) {
-                this.state.enemiesTotal -= kills;
-                if (q.k === 0 && q.r === 0) {
-                    this.state.condition = "GREEN";
+        this.state.energy -= amount;
+        this.state.stardate += 0.1;
+
+        var q = this.currentQuadrant();
+        var targets = q.layout.filter(function (o) { return o.kind === 'K' || o.kind === 'R'; });
+
+        if (targets.length > 0) {
+            var damagePerEnemy = Math.floor(amount / targets.length);
+            term.print("Phasers fired! " + damagePerEnemy + " units hit each enemy.");
+
+            var kills = 0;
+            var self = this;
+            targets.forEach(function (t) {
+                t.energy -= damagePerEnemy;
+                var label = (t.kind === 'K' ? "Primary" : "Secondary") + " enemy vessel at sector " + (t.x + 1) + "," + (t.y + 1);
+                if (t.energy <= 0) {
+                    term.print(label + " destroyed.");
+                    self.removeObject(q, t);
+                    kills++;
+                } else {
+                    term.print(label + " damaged, " + Math.ceil(t.energy) + " units remaining.");
                 }
-            } else {
-                term.print("Sensors show enemies damaged but operational.");
-                this.state.condition = "RED";
-            }
+            });
+
+            if (kills > 0) this.state.enemiesTotal -= kills;
+            this.state.condition = (q.k + q.r > 0) ? "RED" : (this.state.docked ? "DOCKED" : "GREEN");
         } else {
             term.print("Phasers fired into empty space.");
         }
-        
+
         if (!this.checkWinLoss(term)) {
             this.enemyTurn(term);
         }
     },
 
     cmdTorpedo: function(term, args) {
+        var dir = /^[1-9]$/.test(args) ? Number(args) : NaN;
+        var v = this.vectors[dir];
+        if (!v) { term.print("Usage: TOR [direction 1-9, not 5]"); return; }
         if (this.state.torpedoes <= 0) { term.print("No torpedoes remaining."); return; }
         this.state.torpedoes--;
-        
-        var q = this.state.galaxy[this.state.quadrant.x][this.state.quadrant.y];
-        var totalEnemies = q.k + q.r;
+        this.state.stardate += 0.1;
 
-        if (totalEnemies > 0) {
-            // Base 40% hit chance, gets slightly better if fewer enemies
-            if (Math.random() > 0.4) {
-                term.print("Torpedo hit! Enemy vessel destroyed.");
-                if (q.k > 0) {
-                    q.k--;
-                } else if (q.r > 0) {
-                    q.r--;
-                }
-                this.state.enemiesTotal--;
-                if((q.k + q.r) <= 0) this.state.condition = "GREEN";
-            } else {
-                term.print("Torpedo missed.");
-            }
-        } else {
-            term.print("Torpedo detonates in the void.");
+        var q = this.currentQuadrant();
+        var x = this.state.sector.x, y = this.state.sector.y;
+        var track = [];
+        var hit = null;
+        for (;;) {
+            x += v[0];
+            y += v[1];
+            if (x < 0 || x > 7 || y < 0 || y > 7) break;
+            track.push((x + 1) + "," + (y + 1));
+            hit = this.objectAt(q.layout, x, y);
+            if (hit) break;
         }
-        
+        if (track.length) term.print("Torpedo track: " + track.join("  "));
+
+        if (!hit) {
+            term.print("Torpedo missed. It detonates in the void.");
+        } else if (hit.kind === 'K' || hit.kind === 'R') {
+            term.print("Torpedo hit! Enemy vessel destroyed.");
+            this.removeObject(q, hit);
+            this.state.enemiesTotal--;
+            if ((q.k + q.r) <= 0) this.state.condition = this.state.docked ? "DOCKED" : "GREEN";
+        } else if (hit.kind === 'star') {
+            term.print("Star at sector " + track[track.length - 1] + " absorbed the torpedo energy.");
+        } else if (hit.kind === 'base') {
+            term.print("*** STARBASE DESTROYED *** Command is not going to like this, Captain.");
+            this.removeObject(q, hit);
+            this.state.basesTotal--;
+            this.state.docked = false;
+        } else if (hit.kind === 'vulcan') {
+            term.print("The torpedo strikes a Vulcan ship. They find this... illogical. They warp away.");
+            this.removeObject(q, hit);
+        } else if (hit.kind === 'wormhole') {
+            term.print("The torpedo vanishes into the wormhole. Someone, somewhere, is about to have a bad day.");
+        }
+
         if (!this.checkWinLoss(term)) {
             this.enemyTurn(term);
         }
     },
 
     cmdShields: function(term, args) {
-        var amount = parseInt(args);
+        var amount = /^\d+$/.test(args) && Number.isSafeInteger(Number(args)) ? Number(args) : NaN;
         if (isNaN(amount)) { term.print("Usage: SHE [target energy]"); return; }
-        
+        if (amount < 0) { term.print("Shield energy cannot be negative."); return; }
+
         var diff = amount - this.state.shields;
-        
+
         if (diff > 0 && this.state.energy < diff) {
             term.print("Insufficient energy reserves to raise shields that high.");
             return;
         }
-        
+
         this.state.energy -= diff;
         this.state.shields = amount;
         term.print("Shields actively routing. Set to " + amount + " units.");
@@ -502,7 +633,7 @@ var StarTrek = {
             for (var x = this.state.quadrant.x - 1; x <= this.state.quadrant.x + 1; x++) {
                 if (x >= 0 && x < 8 && y >= 0 && y < 8) {
                     var q = this.state.galaxy[x][y];
-                    q.scanned = true; 
+                    q.scanned = true;
                     var totalE = q.k + q.r;
                     line += "  " + totalE + "" + q.b + "" + q.s + " ";
                 } else {
@@ -517,35 +648,42 @@ var StarTrek = {
     enemyTurn: function(term) {
         if (this.state.enemiesTotal <= 0) return; // handled by checkWinLoss
 
-        var q = this.state.galaxy[this.state.quadrant.x][this.state.quadrant.y];
+        var q = this.currentQuadrant();
         var totalE = q.k + q.r;
 
         if (totalE > 0) {
+            if (this.state.docked) {
+                term.print("Enemy vessels open fire! Starbase shields absorb the attack.");
+                return;
+            }
             this.state.condition = "RED";
             term.print("RED ALERT! Enemy vessels firing!");
-            
+
             // Romulans hit harder
-            var damage = (q.k * (Math.random() * 100 + 50)) + (q.r * (Math.random() * 150 + 100));
-            
+            var damage = Math.round((q.k * (Math.random() * 80 + 40)) + (q.r * (Math.random() * 120 + 80)));
+
             if (this.state.shields >= damage) {
                 this.state.shields -= damage;
                 term.print("Shields absorbed " + Math.floor(damage) + " units of damage.");
             } else {
                 var hullDamage = damage - this.state.shields;
                 this.state.shields = 0;
-                this.state.energy -= hullDamage;
+                this.state.energy = Math.max(0,this.state.energy-hullDamage);
                 term.print("Shields failed! " + Math.floor(hullDamage) + " damage taken directly to hull.");
             }
         } else if (!this.state.docked) {
             this.state.condition = "GREEN";
         }
-        
+
         this.checkWinLoss(term);
     }
 };
 
 // Register the start command
 // 'trek' defaults to an interactive menu instead of passing args directly
-TerminalShell.commands['trek'] = TerminalShell.commands['startrek'] = function(term) {
-    StarTrek.start(term);
+TerminalShell.commands['trek'] = TerminalShell.commands['startrek'] = function(term, arg) {
+    if(term!==Terminal||TerminalShell._capturing){term.printError('trek: requires interactive terminal');return 1;}
+    if(arg==='resume'){if(EnderGameSaves.load(term,'trek',StarTrek)){StarTrek.activate(term);StarTrek.cmdSRS(term);}else return 1;}
+    else if(arg==='prime'||arg==='mirror') StarTrek.init(term,arg);
+    else StarTrek.start(term);
 };

@@ -48,10 +48,25 @@ var AudioCache = (function () {
 		return masters[src];
 	}
 
-	function preloadAll() {
-		manifest.forEach(function (src) {
+	function preload(list) {
+		list.forEach(function (src) {
 			try { master(src).load(); } catch (e) { /* ignore — worst case, no preload win for this file */ }
 		});
+	}
+
+	// The interface sounds (keys, buttons, power, boot) are needed in the
+	// first seconds, so they load right away. The joke sounds wait until
+	// the page has loaded and the browser is idle, so 15 mp3 downloads
+	// don't compete with the scripts, the font and the first comic. A
+	// joke sound needed before then still works: master() loads it on
+	// first use.
+	var CORE = ["./sound/button.mp3", "./sound/click.mp3",
+		"./sound/key1.mp3", "./sound/key2.mp3", "./sound/key3.mp3", "./sound/key4.mp3",
+		"boot.mp3", "power.mp3"];
+	function preloadAll() {
+		preload(CORE);
+		// Optional joke sounds are loaded on first use.
+
 	}
 
 	// Replace window.Audio with a wrapper. Existing call sites are
@@ -86,24 +101,40 @@ KEY_SOUND_FILES.forEach(function (src) {
 	}
 });
 
+// Shared audio controls; keep original per-effect volume and bound live voices.
+window.EnderAudio = (function(){
+    var volume=100, muted=false, voices=new Map(), levels=new WeakMap();
+    try {var saved=JSON.parse(localStorage.getItem('ender_audio_v1')||'{}'); if(Number.isFinite(saved.volume))volume=Math.max(0,Math.min(100,saved.volume));muted=saved.muted===true;}catch(e){}
+    function apply(a){a.muted=muted;a.volume=(levels.get(a)||0)*volume/100;}
+    function set(v,m){if(v!==undefined)volume=v;if(m!==undefined)muted=m;voices.forEach(function(_,a){apply(a);});try{localStorage.setItem('ender_audio_v1',JSON.stringify({volume:volume,muted:muted}));}catch(e){}return state();}
+    function state(){return {volume:volume,muted:muted};}
+    function play(a){try{
+        if(!levels.has(a))levels.set(a,a.volume);
+        if(!voices.has(a)){
+            if(voices.size>=24){var oldest=Array.from(voices.keys()).find(function(x){return !x.loop;});if(!oldest)return;oldest.pause();voices.get(oldest)?.();}
+            function release(){a.removeEventListener('ended',release);a.removeEventListener('error',release);a.removeEventListener('pause',release);voices.delete(a);}
+            voices.set(a,release);a.addEventListener('ended',release);a.addEventListener('error',release);a.addEventListener('pause',release);
+        }
+        apply(a);var pending=a.play();if(pending&&pending.catch)pending.catch(function(){if(a.paused)voices.get(a)?.();});
+    }catch(e){voices.get(a)?.();}}
+    return {play:play,set:set,state:state};
+}());
+function playSound(audio) { EnderAudio.play(audio); }
+
 function button() {
-	buttonSound.play();
+	playSound(buttonSound);
 }
 function click() {
-	clickSound.play();
+	playSound(clickSound);
 }
 
 function typeSound() {
-	let i = Math.floor(Math.random() * keys.length);
-	let snd = keys[i];
-	if (!snd.paused) {
-		// This pooled clone is still playing from a moment ago — grab a
-		// disposable clone (cheap, thanks to the cache above) instead of
-		// yanking it back to the start.
-		snd = snd.cloneNode(true);
-	}
+	if (EnderAudio.state().muted) return;
+	let available = keys.filter(function(k){return k.paused;});
+	let snd = available[Math.floor(Math.random()*available.length)];
+	if(!snd)return;
 	snd.currentTime = 0;
-	snd.play();
+	playSound(snd);
 }
 
 /* ============================================================
@@ -125,7 +156,20 @@ var DOM = (function () {
 		return !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length));
 	}
 
-	function show(el) { if (el) el.style.display = ''; }
+	// Clearing the inline style only reveals an element if the stylesheet
+	// doesn't also hide it. #welcome, #spinner and the sticky-key
+	// indicators are all display:none in style-crt.css, so for those an
+	// explicit value has to win over the rule.
+	function displayFor(el) {
+		return /^(SPAN|A|B|I|EM|STRONG|CODE|LABEL|MARK|SMALL)$/.test(el.tagName) ? 'inline' : 'block';
+	}
+	function show(el) {
+		if (!el) return;
+		el.style.display = '';
+		if (window.getComputedStyle && getComputedStyle(el).display === 'none') {
+			el.style.display = displayFor(el);
+		}
+	}
 	function hide(el) { if (el) el.style.display = 'none'; }
 	function toggle(el, state) { if (el) { if (state) show(el); else hide(el); } }
 
@@ -136,7 +180,7 @@ var DOM = (function () {
 	function fadeIn(el, ms) {
 		if (!el) return;
 		ms = ms || 400;
-		el.style.display = '';
+		show(el);
 		el.style.opacity = '0';
 		el.style.transition = 'opacity ' + ms + 'ms';
 		requestAnimationFrame(function () {
@@ -197,7 +241,7 @@ var DOM = (function () {
 		stopScroll(el);
 		var start = el.scrollTop;
 		var delta = target - start;
-		if (!ms || ms <= 0 || delta === 0) { el.scrollTop = target; return; }
+		if ((window.EnderDisplay&&EnderDisplay.reduced()) || !ms || ms <= 0 || delta === 0) { el.scrollTop = target; return; }
 		var t0 = null;
 		function step(ts) {
 			if (t0 === null) t0 = ts;
@@ -306,6 +350,11 @@ var Hotkeys = (function () {
 	   behavior the moment anything focused an input. */
 	function targetIsTextInput(boundTo, e) {
 		if (boundTo === e.target) return false;
+		// The hidden .clipboard textarea only exists to raise a virtual
+		// keyboard; it is the terminal's own input, not a text field. On a
+		// touchscreen laptop focus lands there and a physical keyboard's
+		// Backspace/arrows/Tab must still reach the terminal.
+		if (e.target.classList && e.target.classList.contains('clipboard')) return false;
 		if (/textarea|select/i.test(e.target.nodeName)) return true;
 		if (TEXT_ACCEPTING_TYPES.indexOf(e.target.type) > -1) return true;
 		if (e.target.getAttribute && e.target.getAttribute('contenteditable')) return true;
@@ -363,6 +412,43 @@ var Konami = (function () {
 	return { listen: listen, code: CODE };
 }());
 
+/* Escapes a string for safe insertion into HTML built by string
+   concatenation (ls, grep, tab completion). */
+function escapeHtml(str) {
+	return String(str)
+		.replace(/&/g, '&amp;')
+		.replace(/</g, '&lt;')
+		.replace(/>/g, '&gt;')
+		.replace(/"/g, '&quot;')
+		.replace(/'/g, '&#39;');
+}
+
+/* Sets (or clears, with no argument) the joke image painted behind the
+   terminal. Only background-image is touched: the old
+   `style.background = 'url(...)'` shorthand also reset background-color,
+   which wiped the phosphor tube colour back to transparent. */
+function setScreenBackdrop(image) {
+	var s = document.querySelector('#screen');
+	if (!s) return;
+	if (!image) {
+		s.style.backgroundImage = 'none';
+		return;
+	}
+	s.style.backgroundImage = 'url(' + image + ')';
+	s.style.backgroundPosition = 'center';
+	s.style.backgroundRepeat = 'no-repeat';
+}
+
+/* A file or directory name that can be stored as a plain object key
+   without touching Object.prototype (`__proto__`, `constructor`, ...). */
+function isSafeEntryName(name) {
+	return typeof name === 'string' && name.length > 0 && !(name in Object.prototype);
+}
+// Directory entries live inside directory containers, separate from metadata.
+function isCreatableEntryName(name) {
+	return isSafeEntryName(name) && name !== '.' && name !== '..' && !/[\/\x00]/.test(name);
+}
+
 function entityEncode(str) {
 	str = str.replace(/&/g, '&amp;');
 	str = str.replace(/</g, '&lt;');
@@ -414,12 +500,26 @@ function entityEncode(str) {
 // escapes the next character literally, so `touch foo\ bar.txt` is one
 // token ("foo bar.txt") instead of two. Used for every command, piped or
 // not — see process() below.
+// A single quote only opens a quoted string when a closing one follows,
+// so a lone apostrophe ("can't") stays an ordinary character, the way
+// people type to this console, instead of swallowing the rest of the line.
+function singleQuoteOpens(line, i) {
+	return line.indexOf("'", i + 1) !== -1;
+}
+
 function tokenizeShellLine(line) {
 	var tokens = [];
 	var current = '';
 	var inQuotes = false;
+	var inSingle = false;
+	var quoted = false; // a token made only of "" or '' is still a token
 	for (var i = 0; i < line.length; i++) {
 		var c = line.charAt(i);
+		if (inSingle) {
+			if (c === "'") { inSingle = false; continue; }
+			current += c; // no escapes inside single quotes
+			continue;
+		}
 		if (c === '\\' && i + 1 < line.length) {
 			current += line.charAt(i + 1);
 			i++;
@@ -427,15 +527,22 @@ function tokenizeShellLine(line) {
 		}
 		if (c === '"') {
 			inQuotes = !inQuotes;
+			quoted = true;
+			continue;
+		}
+		if (!inQuotes && c === "'" && singleQuoteOpens(line, i)) {
+			inSingle = true;
+			quoted = true;
 			continue;
 		}
 		if (!inQuotes && c === ' ') {
-			if (current.length) { tokens.push(current); current = ''; }
+			if (current.length || quoted) { tokens.push(current); current = ''; }
+			quoted = false;
 			continue;
 		}
 		current += c;
 	}
-	if (current.length) tokens.push(current);
+	if (current.length || quoted) tokens.push(current);
 	return tokens;
 }
 
@@ -445,14 +552,21 @@ function splitPipeline(line) {
 	var stages = [];
 	var current = '';
 	var inQuotes = false;
+	var inSingle = false;
 	for (var i = 0; i < line.length; i++) {
 		var c = line.charAt(i);
+		if (inSingle) {
+			if (c === "'") inSingle = false;
+			current += c;
+			continue;
+		}
 		if (c === '\\' && i + 1 < line.length) {
 			current += c + line.charAt(i + 1);
 			i++;
 			continue;
 		}
 		if (c === '"') inQuotes = !inQuotes;
+		if (!inQuotes && c === "'" && singleQuoteOpens(line, i)) { inSingle = true; current += c; continue; }
 		if (c === '|' && !inQuotes) {
 			stages.push(current);
 			current = '';
@@ -465,7 +579,7 @@ function splitPipeline(line) {
 }
 
 // Quote- and escape-aware split of a full input line into a chain of
-// { text, connector } segments on top-level ';' and '&&'. `connector` is
+// { text, connector } segments on top-level ';', '&&' and '||'. `connector` is
 // the operator immediately preceding this segment (null for the first).
 // Runs *before* pipe-splitting, matching real shell precedence — a
 // pipeline binds tighter than chaining, so `a | b && c` is "(a|b) && c",
@@ -475,14 +589,21 @@ function splitCommandChain(line) {
 	var current = '';
 	var connector = null;
 	var inQuotes = false;
+	var inSingle = false;
 	for (var i = 0; i < line.length; i++) {
 		var c = line.charAt(i);
+		if (inSingle) {
+			if (c === "'") inSingle = false;
+			current += c;
+			continue;
+		}
 		if (c === '\\' && i + 1 < line.length) {
 			current += c + line.charAt(i + 1);
 			i++;
 			continue;
 		}
 		if (c === '"') { inQuotes = !inQuotes; current += c; continue; }
+		if (!inQuotes && c === "'" && singleQuoteOpens(line, i)) { inSingle = true; current += c; continue; }
 		if (!inQuotes && c === ';') {
 			segments.push({ text: current, connector: connector });
 			current = '';
@@ -496,6 +617,13 @@ function splitCommandChain(line) {
 			i++;
 			continue;
 		}
+		if (!inQuotes && c === '|' && line.charAt(i + 1) === '|') {
+			segments.push({ text: current, connector: connector });
+			current = '';
+			connector = '||';
+			i++;
+			continue;
+		}
 		current += c;
 	}
 	segments.push({ text: current, connector: connector });
@@ -504,24 +632,56 @@ function splitCommandChain(line) {
 		.filter(function (s) { return s.text.length > 0; });
 }
 
-// Detects a trailing redirect clause on a pipeline's final stage: `> file`,
+// Detects a redirect clause on a pipeline's final stage: `> file`,
 // `>> file`, explicit `1> file` (same as bare `>`), `2> file` / `2>> file`
-// (stderr), or `2>&1` (merge stderr into stdout). Returns
-// { stage: stageTextWithoutRedirect, redirect: {fd, file, append, mergeToFd}|null }.
+// (stderr), or `2>&1` (merge stderr into stdout). Quote- and escape-aware,
+// so `echo "3 > 2"` is an argument, not a redirect. Words after the target
+// stay arguments of the command, as in a real shell (`echo > f hi`).
+// Returns { stage: stageTextWithoutRedirect, redirect: {fd, file, append, mergeToFd}|null }.
 function extractRedirect(stage) {
-	var m = stage.match(/^(.*?)\s*(\d?)(>{1,2})\s*(&\d+|\S+)\s*$/);
-	if (!m) return { stage: stage, redirect: null };
-	var target = m[4];
-	var mergeFd = /^&\d+$/.test(target) ? target.slice(1) : null;
-	return {
-		stage: m[1].trim(),
-		redirect: {
-			fd: m[2] || '1',
-			append: m[3] === '>>',
-			file: mergeFd ? null : target,
-			mergeToFd: mergeFd
+	var inQuotes = false;
+	var inSingle = false;
+	for (var i = 0; i < stage.length; i++) {
+		var c = stage.charAt(i);
+		if (inSingle) { if (c === "'") inSingle = false; continue; }
+		if (c === '\\') { i++; continue; }
+		if (c === '"') { inQuotes = !inQuotes; continue; }
+		if (!inQuotes && c === "'" && singleQuoteOpens(stage, i)) { inSingle = true; continue; }
+		if (inQuotes || c !== '>') continue;
+
+		var start = i;
+		var fd = '1';
+		var prev = stage.charAt(i - 1);
+		if (/\d/.test(prev) && (i === 1 || /\s/.test(stage.charAt(i - 2)))) {
+			fd = prev;
+			start = i - 1;
 		}
-	};
+		var j = i + 1;
+		var append = false;
+		if (stage.charAt(j) === '>') { append = true; j++; }
+
+		var rest = stage.slice(j).trim();
+		var mergeFd = null;
+		var file = null;
+		var leftover = [];
+		var merge = rest.match(/^&(\d+)(\s+|$)/);
+		if (merge) {
+			mergeFd = merge[1];
+			leftover = tokenizeShellLine(rest.slice(merge[0].length));
+		} else {
+			var toks = tokenizeShellLine(rest);
+			if (!toks.length) return { stage: stage, redirect: null, error: 'syntax error near unexpected token `newline\'' };
+			file = toks[0];
+			leftover = toks.slice(1);
+		}
+		var before = stage.slice(0, start).trim();
+		var extra = leftover.map(function (t) { return (t === '' || /[\s"']/.test(t)) ? '"' + t.replace(/"/g, '\\"') + '"' : t; }).join(' ');
+		return {
+			stage: (before + (extra ? ' ' + extra : '')).trim(),
+			redirect: { fd: fd, append: append, file: file, mergeToFd: mergeFd }
+		};
+	}
+	return { stage: stage, redirect: null };
 }
 
 // Best-effort plain-text rendering of anything terminal.print() accepts —
@@ -531,23 +691,17 @@ function renderToPlainText(item) {
 	if (typeof item === 'function') {
 		try { item = item(); } catch (e) { return ''; }
 	}
-	var html;
-	if (item && item.jquery) {
-		html = item.prop('outerHTML') || item.text() || '';
-	} else if (item === undefined || item === null) {
-		html = '';
-	} else {
-		html = String(item);
+	if (item == null) return '';
+	function plain(node) {
+		if (node.nodeType === 3) return node.nodeValue;
+		if (node.nodeName === 'BR') return '\n';
+		var value = Array.from(node.childNodes || [], plain).join('');
+		return /^(DIV|P|LI|TR)$/.test(node.nodeName) ? value + '\n' : value;
 	}
-	html = html.replace(/<\/(div|p|li|tr)>/gi, '\n')
-	           .replace(/<br\s*\/?>/gi, '\n')
-	           .replace(/<[^>]+>/g, '');
-	html = html.replace(/&nbsp;/g, ' ')
-	           .replace(/&amp;/g, '&')
-	           .replace(/&lt;/g, '<')
-	           .replace(/&gt;/g, '>')
-	           .replace(/&quot;/g, '"');
-	return html;
+	if (item instanceof Node) return plain(item);
+	var template = document.createElement('template');
+	template.innerHTML = String(item); // inert legacy markup, never attached
+	return plain(template.content).replace(/\u00a0/g, ' ');
 }
 
 // Runs a pipeline stage with terminal.print()/printError() (and
@@ -564,28 +718,36 @@ function captureStageOutput(terminal, runStage) {
 	var stderr = [];
 	var realPrint = terminal.print;
 	var realPrintError = terminal.printError;
+    var realPrintLines = terminal.printLines;
 	var realSetWorking = terminal.setWorking;
-	function capture(into) {
-		return function (item) {
-			var text = renderToPlainText(item);
-			if (text.length) {
-				text.split('\n').forEach(function (line) {
-					if (line.length) into.push(line);
-				});
-			}
+	function capture(into, error) {
+		return function () {
+			var text = Array.from(arguments, function (item) {
+				return error && !(item instanceof Node) ? String(item == null ? '' : item) : renderToPlainText(item);
+			}).join(' ');
+			var lines = text.split('\n');
+			if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
+			into.push.apply(into, lines);
 		};
 	}
-	terminal.print = capture(stdout);
-	terminal.printError = capture(stderr);
+	terminal.print = capture(stdout, false);
+    terminal.printLines = function(lines){lines.forEach(function(line){stdout.push(String(line == null ? "" : line));});};
+	var captureErr = capture(stderr, true);
+	terminal.printError = function () {
+		terminal._errCount = (terminal._errCount || 0) + 1;
+		return captureErr.apply(this, arguments);
+	};
 	terminal.setWorking = function () {};
+	var previousCapture = TerminalShell._capturing;
 	TerminalShell._capturing = true;
 	try {
 		runStage();
 	} finally {
 		terminal.print = realPrint;
+        terminal.printLines = realPrintLines;
 		terminal.printError = realPrintError;
 		terminal.setWorking = realSetWorking;
-		TerminalShell._capturing = false;
+		TerminalShell._capturing = previousCapture;
 	}
 	return { stdout: stdout, stderr: stderr };
 }
@@ -594,24 +756,56 @@ function captureStageOutput(terminal, runStage) {
 // terminal method, and writes a captured stream to its redirect target —
 // /dev/null discards it entirely, matching real Unix semantics.
 function renderCapturedStream(terminal, lines, isError) {
+    if(!isError && terminal===Terminal && !TerminalShell._capturing && lines.length>1 && terminal.printLines)return terminal.printLines(lines);
 	lines.forEach(function (line) {
 		if (isError) terminal.printError(line);
-		else terminal.print(line);
+		else terminal.printText(line);
 	});
 }
-function writeRedirectTarget(redirect, lines) {
-	if (redirect.mergeToFd || redirect.file === '/dev/null') {
-		return; // merge handled by the caller; /dev/null just discards
+function writeRedirectTarget(terminal, redirect, lines) {
+	if (redirect.mergeToFd || (!window.VFS && redirect.file === '/dev/null')) {
+		return true; // merge handled by the caller; /dev/null just discards
 	}
 	var text = lines.join('\n');
-	var target = TerminalShell.pwd[redirect.file];
-	if (!target || target.type !== 'file') {
-		target = { type: 'file', content: '' };
-		TerminalShell.pwd[redirect.file] = target;
+	if(window.VFS){try{VFS.write(redirect.file,text,redirect.append,terminal);return true;}catch(e){terminal.printError('sh: '+redirect.file+': '+e.message);return false;}}
+	// xkcd_cli.js installs a path resolver so `> /tmp/x` lands in /tmp.
+	// Without one, the target is a plain name in the current directory.
+	var loc = (typeof TerminalShell.resolveWriteTarget === 'function')
+		? TerminalShell.resolveWriteTarget(redirect.file)
+		: { dir: TerminalShell.pwd, name: redirect.file };
+	if (!loc || !loc.dir || !isCreatableEntryName(loc.name)) {
+		terminal.printError('sh: ' + redirect.file + ': ' + (loc ? 'Invalid filename (reserved by EnderOS)' : (TerminalShell.resolveError || 'No such file or directory')));
+		return false;
+	}
+	var target = Object.prototype.hasOwnProperty.call(loc.dir, loc.name) ? loc.dir[loc.name] : null;
+	if (target && target.type === 'dir') {
+		terminal.printError('sh: ' + redirect.file + ': Is a directory');
+		return false;
+	}
+	// Reuse the existing entry (append/overwrite its content in place)
+	// unless it's structurally incompatible with plain text -- a
+	// directory, a symlink, or an executable. Deliberately NOT an exact
+	// match against one type tag: 'text' and 'file' are both used for
+	// what's structurally the same "has string content" shape in this
+	// codebase, and nano's own Ctrl+S save (below) always writes
+	// 'text', never 'file' -- so matching only 'file' here meant
+	// redirecting into a file previously opened and saved in nano
+	// silently discarded it instead of appending.
+	if (target && Object.getOwnPropertyDescriptor(target, 'content') && Object.getOwnPropertyDescriptor(target, 'content').get) {
+		terminal.printError('sh: ' + redirect.file + ': Read-only file system');
+		return false;
+	}
+	var reusable = target && target.type !== 'link' && target.type !== 'exec';
+	if (!reusable) {
+		var oldTarget = target;
+		target = { type: 'text', content: '' };
+		if (oldTarget) ['owner', 'group', 'mode'].forEach(function (key) { if (oldTarget[key] !== undefined) target[key] = oldTarget[key]; });
+		loc.dir[loc.name] = target;
 	}
 	target.content = (redirect.append && target.content) ? target.content + '\n' + text : text;
 	delete target._size;
-	delete target._mtime;
+	target._mtime = new Date();
+	return true;
 }
 
 var TerminalShell = {
@@ -697,7 +891,7 @@ var TerminalShell = {
 		}, 
 		clear: function(terminal) {
 			terminal.clear();
-			DOM.qs('#screen').style.background = 'url(blank.gif) center no-repeat';
+			setScreenBackdrop(null);
 		}
 	},
         /**
@@ -753,9 +947,13 @@ var TerminalShell = {
         */
 	process: function(terminal, cmd) {
 		try {
-			DOM.each(this.filters, (index, filter) => {
-				cmd = filter.call(this, terminal, cmd);
-			});
+			// A filter may return null to say it handled the whole line
+			// itself (used for input that would not survive splitting on
+			// ; and |, such as the fork bomb).
+			for (var f = 0; f < this.filters.length; f++) {
+				cmd = this.filters[f].call(this, terminal, cmd);
+				if (cmd === null || cmd === undefined) return;
+			}
 			this.lastCommand = cmd;
 
 			var chain = splitCommandChain(cmd);
@@ -765,7 +963,10 @@ var TerminalShell = {
 				if (segment.connector === '&&' && !ok) {
 					continue; // short-circuit: the previous segment failed
 				}
-				ok = this.processSingle(terminal, segment.text);
+				if (segment.connector === '||' && ok) {
+					continue; // short-circuit: the previous segment succeeded
+				}
+				ok = this.runSegment(terminal, segment.text) === 0;
 			}
 		} catch (e) {
 			// cmd is user input, so it can't be interpolated into a plain
@@ -774,7 +975,61 @@ var TerminalShell = {
 			// built with textContent is inserted verbatim instead.
 			terminal.printError(DOM.elWith('span', 'text', 'Command "'+cmd+'" threw: '+e));
 			terminal.setWorking(false);
+			this.lastStatus = 1;
 		}
+	},
+	/** Exit status of the last command, as $? reports it. */
+	lastStatus: 0,
+	/**
+	   Runs one ;/&&/|| segment: variable expansion (via the optional
+	   expandSegment hook, so $? is current for each segment), then the
+	   command, then works out its exit status. A command's return value
+	   decides it: a number is used as-is, false is 1, and a command that
+	   returned nothing but printed an error also counts as 1. Unknown
+	   commands are 127, as in bash. Returns the status.
+	*/
+	runSegment: function(terminal, text) {
+		var self = this;
+		var restore = null;
+		if (typeof this.expandSegment === 'function') {
+			var expanded = this.expandSegment(terminal, text);
+			if (expanded === null || expanded === undefined) {
+				// Handled entirely by the hook (e.g. a bare VAR=value).
+				this.lastStatus = 0;
+				return 0;
+			}
+			if (typeof expanded === 'object' && expanded.skip) {
+				// The hook reported an error itself; nothing to run.
+				this.lastStatus = expanded.status || 0;
+				return this.lastStatus;
+			}
+			if (typeof expanded === 'object') {
+				text = expanded.text;
+				restore = expanded.restore || null;
+			} else {
+				text = expanded;
+			}
+		}
+		var errBefore = terminal._errCount || 0;
+		this._lastResult = undefined;
+		this._notFound = false;
+		var status;
+		try {
+			var ok = this.processSingle(terminal, text);
+			var r = this._lastResult;
+			if (this._notFound) status = 127;
+			else if (typeof r === 'number') status = r;
+			else if (r === false || ok === false) status = 1;
+			else if ((terminal._errCount || 0) > errBefore) status = 1;
+			else status = 0;
+		} finally {
+			if (restore) restore();
+		}
+		self.lastStatus = status;
+		if (typeof this.afterCommand === 'function') {
+			try { this.afterCommand(terminal, text, status); } catch (e) {}
+		}
+		return status;
 	},
 	/**
 	   Runs one command segment (already split out of any ';'/'&&' chain
@@ -787,7 +1042,8 @@ var TerminalShell = {
 	*/
 	processSingle: function(terminal, cmd) {
 		var stages = splitPipeline(cmd);
-		var hasRedirect = /(^|\s)\d?>{1,2}\s*\S+\s*$/.test(cmd);
+		var lastStage = extractRedirect(stages[stages.length - 1]);
+		var hasRedirect = !!(lastStage.redirect || lastStage.error);
 		if (stages.length > 1 || hasRedirect) {
 			return this.processPipeline(terminal, stages);
 		}
@@ -797,12 +1053,17 @@ var TerminalShell = {
 		cmd_args.unshift(terminal);
 		if (this.commands.hasOwnProperty(cmd_name)) {
 			var result = this.commands[cmd_name].apply(this, cmd_args);
-			return result !== false;
+			this._lastResult = result;
+			return result !== false && !(typeof result === 'number' && result !== 0);
 		} else {
+			this._notFound = true;
 			if (!(this.fallback && this.fallback(terminal,cmd))) {
 				terminal.printError('Unrecognized command. Note that most Linux CLI commands tend to be all lowercase. Type "help" for assistance.');
+			} else {
+				this._notFound = false; // a joke answered it
+				this._lastResult = 0;
 			}
-			return false;
+			return this._lastResult === 0;
 		}
 	},
 	/**
@@ -821,6 +1082,10 @@ var TerminalShell = {
 
 		var lastIndex = stages.length - 1;
 		var extracted = extractRedirect(stages[lastIndex]);
+		if (extracted.error) {
+			terminal.printError('sh: ' + extracted.error);
+			return false;
+		}
 		stages[lastIndex] = extracted.stage;
 
 		if (stages.some(function (s) { return s.length === 0; })) {
@@ -831,6 +1096,8 @@ var TerminalShell = {
 		var stdin = null;
 		var finalResult = true;
 
+		var previousStdin = self._pipedStdin;
+		try {
 		for (var i = 0; i <= lastIndex; i++) {
 			var isFinal = (i === lastIndex);
 			var tokens = tokenizeShellLine(stages[i]);
@@ -839,18 +1106,21 @@ var TerminalShell = {
 			if (!self.commands.hasOwnProperty(stageCmdName)) {
 				var notFoundMsg = stageCmdName + ': command not found';
 				if (isFinal && extracted.redirect && extracted.redirect.mergeToFd === '1') {
-					terminal.print(notFoundMsg);
+					terminal.printText(notFoundMsg);
 				} else if (isFinal && extracted.redirect && extracted.redirect.fd === '2') {
-					writeRedirectTarget(extracted.redirect, [notFoundMsg]);
+					writeRedirectTarget(terminal, extracted.redirect, [notFoundMsg]);
 				} else {
 					terminal.printError(notFoundMsg);
 				}
+				if (!isFinal) { stdin = []; continue; }
+				self._notFound = true;
 				return false;
 			}
 
 			var stageArgs = [terminal].concat(tokens);
 			self._pipedStdin = stdin;
 			var stageResult;
+			var stageErrors = terminal._errCount || 0;
 
 			if (isFinal && !extracted.redirect) {
 				// Last stage, nothing to redirect — render both streams live.
@@ -873,21 +1143,24 @@ var TerminalShell = {
 				} else if (extracted.redirect.fd === '2') {
 					// stderr redirected — stdout still shows up live.
 					renderCapturedStream(terminal, out.stdout, false);
-					writeRedirectTarget(extracted.redirect, out.stderr);
+					if (!writeRedirectTarget(terminal, extracted.redirect, out.stderr)) stageResult = false;
 					stdin = out.stdout;
 				} else {
 					// stdout redirected — stderr still shows up live.
 					renderCapturedStream(terminal, out.stderr, true);
-					writeRedirectTarget(extracted.redirect, out.stdout);
+					if (!writeRedirectTarget(terminal, extracted.redirect, out.stdout)) stageResult = false;
 					stdin = out.stdout;
 				}
 			}
 			if (isFinal) {
-				finalResult = stageResult !== false;
+				if (stageResult === undefined) stageResult = (terminal._errCount || 0) > stageErrors ? 1 : 0;
+				self._lastResult = stageResult;
+				finalResult = stageResult !== false && !(typeof stageResult === 'number' && stageResult !== 0);
 			}
 			self._pipedStdin = null;
 		}
 		return finalResult;
+		} finally { self._pipedStdin = previousStdin; }
 	},
 	suggestCompletion: function(terminal, segment) {
 		// 1. Get the full buffer and split it
@@ -914,7 +1187,7 @@ var TerminalShell = {
 			
 			// Filter out system properties/hidden files
 			files = files.filter(function(f) { 
-				return f !== 'enter' && f !== 'fs' && f !== 'type' && !f.startsWith('.'); 
+				return !f.startsWith('.'); 
 			});
 	
 			// Find matches
@@ -931,7 +1204,7 @@ var TerminalShell = {
 			var echoP = DOM.elWith('p', 'text', terminal.config.prompt + terminal.buffer);
 			echoP.classList.add('command');
 			terminal.print(echoP);
-			terminal.print(suggestions.join('  '));
+			terminal.print(DOM.elWith('span', 'text', suggestions.join('  ')));
 			return null;
 		} else if (suggestions.length === 1) {
 			// Single match: return the full completion; tabComplete() inserts it.
@@ -979,8 +1252,11 @@ var Terminal = {
 	_killBuffer: '',
         /** Whether a Ctrl-R reverse-i-search is currently in progress. */
 	_searchActive: false,
-        /** ??? */
+        /** Whether keyboard input is accepted right now. */
 	promptActive: true,
+        /** Set by lock(): input stays off for good, whatever later code
+            (e.g. setWorking(false) when a comic finishes loading) asks. */
+	locked: false,
         /** ??? */
 	cursorBlinkState: true,
         /** Internal setTimeout() return value holder. */
@@ -1005,10 +1281,16 @@ var Terminal = {
                     output no longer drags the view down, so scrollback
                     stays put while you read it. */
 		scrollStickSlop:	40,
+                /** Scrollback: the most lines (children of #display) kept
+                    on screen. Older lines are dropped once you are at the
+                    bottom, like a real terminal. Every extra line costs
+                    layout and style work on each frame, and the CRT
+                    text-shadow makes that work expensive. 0 = unlimited. */
+		scrollback:		4000,
                 /** Background color of the cursor. */
 		bg_color:			'#000',
                 /** Foreround color of the cursor. */
-		fg_color:			'#00FF00',
+		fg_color:			'var(--phosphor)',
                 /** Cursor blink time (ms). */
 		cursor_blink_time:	700,
                 /** Cursor style. Either 'block' or any other value (which
@@ -1024,7 +1306,7 @@ var Terminal = {
                    effect with the console is "busy."
                 */
 		//spinnerCharacters:	['[   ]','[.  ]','[.. ]','[...]'],
-		spinnerCharacters:	['[ | ]','[ / ]','[ - ]','[ \ ]'],
+		spinnerCharacters:	['[ | ]','[ / ]','[ - ]','[ \\ ]'],
                 /** Interval (in ms) between steps in spinner animations. */
 		spinnerSpeed:		250,
                 /** When the terminal outputs text, the interval between
@@ -1156,6 +1438,12 @@ var Terminal = {
                     a:function(term){ term.setPos(0); },
                     e:function(term){ term.setPos(term.buffer.length); },
                     d:function(term){ term.runCommand('logout'); },
+                    u:function(term){ term.killToStart(); },
+                    k:function(term){ term.killToEnd(); },
+                    y:function(term){ term.yank(); },
+                    r:function(term){ term.enterReverseSearch(); },
+                    c:function(term){ term.interrupt(); },
+                    z:function(term){ if (TerminalShell.onSuspend) TerminalShell.onSuspend(term); },
                     }/*ctrl*/
                 }/*keymap*/
                 
@@ -1185,7 +1473,7 @@ var Terminal = {
                 var term = this;
 		function ifActive(func) {
 			return function() {
-				if (term.promptActive) {
+				if (!term.editorActive && !term.locked && term.promptActive && !(arguments[0] && arguments[0].target && arguments[0].target.closest && arguments[0].target.closest("#nano-overlay, input:not(.clipboard), textarea:not(.clipboard), [contenteditable=true]"))) {
 					func.apply(this, arguments);
 				}
 			};
@@ -1344,8 +1632,33 @@ var Terminal = {
                 e.preventDefault();
                 term.tabComplete();
             })))
+			// Real Ctrl+letter chords (held together, not the sticky
+			// tap-then-letter style) run the same keymap. Ctrl+C is left
+			// to the browser while text is selected, so copying works.
+			.on('keydown', function(e) {
+				if (term.editorActive || !e.ctrlKey || e.altKey || e.metaKey) return;
+				var k = (e.key || '').toLowerCase();
+				if (k.length !== 1) return;
+				term._chordUsed = true; // the Ctrl keyup must not go sticky
+				if (!term.promptActive && k !== 'c' && k !== 'z') return;
+				if (k === 'c') {
+					var sel = window.getSelection && window.getSelection();
+					if (sel && String(sel).length) return;
+				}
+				var map = term.sticky.keymap && term.sticky.keymap.ctrl;
+				if (map && Object.prototype.hasOwnProperty.call(map, k)) {
+					e.preventDefault();
+					if (term.locked) return;
+					map[k](term);
+				}
+			})
 			.on('keyup', function(e) {
+				if (term.editorActive) return;
 				var keyName = Hotkeys.name(e);
+				if (keyName === 'ctrl' && term._chordUsed) {
+					term._chordUsed = false;
+					return;
+				}
 				if (keyName in {'ctrl':true, 'alt':true, 'scroll':true}) {
 					term.sticky.toggle(keyName);
 				} else if (!(keyName in {'left':true, 'right':true, 'up':true, 'down':true})) {
@@ -1437,7 +1750,8 @@ var Terminal = {
             this._lastRenderedPrompt = p;
         },
 	setCursorState: function(state, fromTimeout) {
-		this.cursorBlinkState = state;
+		if(window.EnderDisplay&&EnderDisplay.reduced())state=true;
+        this.cursorBlinkState = state;
                 var jqcurs = DOM.qs(this.config.select.cursor);
 		if (this.config.cursor_style == 'block') {
 			if (state) {
@@ -1503,6 +1817,7 @@ var Terminal = {
             with only a prompt.
         */
 	clear: function() {
+        if(window.EnderTTY) EnderTTY.flush();
 		DOM.qs(this.config.select.display).innerHTML = '';
 	},
 	
@@ -1701,10 +2016,21 @@ var Terminal = {
         if (!suggestion) {
             return;
         }
+        // A completion is either a string (a finished word: add a space)
+        // or { text, final } -- final:false for a directory ("dir/") or a
+        // longest-common-prefix, where typing simply continues.
+        var isFinal = true;
+        if (typeof suggestion === 'object') {
+            isFinal = suggestion.final !== false;
+            suggestion = suggestion.text;
+        }
+        if (suggestion.indexOf(tabbed) !== 0) {
+            return;
+        }
 
         this.buffer = left + suggestion.substr(tabbed.length) + right;
         this.pos+= suggestion.length - tabbed.length;
-        if(right.length == 0) {
+        if(isFinal && right.length == 0) {
             this.buffer += ' ';
             this.pos++;
         }
@@ -1716,12 +2042,61 @@ var Terminal = {
 	},
 
 	jumpToBottom: function() {
-                var scr = DOM.qs(this.config.select.screen);
-		// animateScrollTop cancels any animation already in flight rather
-		// than stacking another on top. Without that, a burst of print()
-		// calls (ASCII art, multi-line output) would queue one scroll
-		// animation per call.
-		DOM.animateScrollTop(scr, scr.scrollHeight, this.config.scrollSpeed);
+		// Coalesced to one scroll per animation frame. Reading
+		// scrollHeight right after appending forces the browser to lay
+		// out the whole screen synchronously; a command printing 2,000
+		// lines used to do that 2,000 times. The scroll is animated over
+		// config.scrollSpeed ms anyway, so starting it on the next frame
+		// is invisible.
+		if (this._jumpPending) return;
+		this._jumpPending = true;
+		var self = this;
+		requestAnimationFrame(function () {
+			self._jumpPending = false;
+			var scr = DOM.qs(self.config.select.screen);
+			if (!scr) return;
+			// animateScrollTop cancels any animation already in flight
+			// rather than stacking another on top.
+			DOM.animateScrollTop(scr, scr.scrollHeight, self.config.scrollSpeed);
+		});
+	},
+
+	/* Output batching for print()/printError(). The "is the view at the
+	   bottom?" check reads layout, so it is done once, before the first
+	   line of a burst, and the follow-up (trim scrollback, scroll down)
+	   runs once on the next frame. */
+	_outputBatch: function() {
+		if (this._batch) return this._batch;
+		var scr = DOM.qs(this.config.select.screen);
+		var stick = !scr || (scr.scrollHeight - scr.scrollTop - scr.clientHeight) <= this.config.scrollStickSlop;
+		var self = this;
+		this._batch = { stick: stick };
+		requestAnimationFrame(function () {
+			var b = self._batch;
+			self._batch = null;
+			if (!b) return;
+            if(!b.stick){var display=DOM.qs(self.config.select.display);if(display&&self.config.scrollback&&display.children.length>2*self.config.scrollback)self.trimScrollback();return;}
+			self.trimScrollback();
+			self.jumpToBottom();
+		});
+		return this._batch;
+	},
+
+	/* Drops the oldest lines once #display holds more than
+	   config.scrollback children (plus some slack, so it trims in
+	   chunks rather than one line per print). Only called while the
+	   view is pinned to the bottom, so nobody is reading what goes. */
+	trimScrollback: function() {
+		var max = this.config.scrollback;
+		if (!max) return;
+		var display = DOM.qs(this.config.select.display);
+		if (!display || !display.firstChild) return;
+		var n = display.children.length;
+		if (n <= max + Math.max(50, max >> 3)) return;
+		var range = document.createRange();
+		range.setStartBefore(display.firstChild);
+		range.setEndBefore(display.children[n - max]);
+		range.deleteContents();
 	},
 
 	jumpToTop: function() {
@@ -1756,6 +2131,16 @@ var Terminal = {
            - Anything else is assumed have a graceful toString()
            operation, and it will be treated as HTML.
         */
+	printText: function() {
+		return this.print.apply(this, Array.from(arguments, function (v) { var value=String(v == null ? "" : v);if(value.includes("\x07")&&window.EnderTTY){EnderTTY.ring();value=value.replace(/\x07/g, "");}return document.createTextNode(value); }));
+	},
+    printLines: function(lines) {
+        var fragment=document.createDocumentFragment();
+        lines.forEach(function(line){var p=document.createElement('p');p.textContent=String(line == null?'':line);fragment.appendChild(p);});
+        if(this===Terminal && window.EnderTTY) Array.from(fragment.children).forEach(EnderTTY.pace);
+        this._outputBatch();DOM.qs(this.config.select.display).appendChild(fragment);
+    },
+	printHTML: function() { return this.print.apply(this, arguments); },
 	print: function() {
             var self = this;
             function prpush(jout, item) {
@@ -1779,11 +2164,12 @@ var Terminal = {
                 // the bottom. Checked BEFORE appending, so that scrolling
                 // up to read earlier output isn't yanked back down the
                 // moment anything else prints. Explicit jumpToBottom()
-                // calls elsewhere still force the issue.
-                var scr = DOM.qs(self.config.select.screen);
-                var stick = !scr || (scr.scrollHeight - scr.scrollTop - scr.clientHeight) <= self.config.scrollStickSlop;
+                // calls elsewhere still force the issue. The check and
+                // the scroll happen once per frame (_outputBatch), not
+                // once per line.
+                self._outputBatch();
+                if(self===Terminal && window.EnderTTY) EnderTTY.pace(obj);
                 DOM.qs(self.config.select.display).append(obj);
-                if (stick) self.jumpToBottom();
             }
             var out = document.createElement('p');
             if(! arguments.length) {
@@ -1799,7 +2185,8 @@ var Terminal = {
             pr(out);
 	},
         /**
-           Same as print(), but for stderr rather than stdout: the output
+           Same as print(), but for stderr rather than stdout (and plain
+           strings are text, not HTML): the output
            is tagged with the `error` class (styled dimmer/differently-
            tinted — see style-crt.min.css) and is what `2>`/`2>>`/
            `2>/dev/null` redirect and capture instead of the normal
@@ -1808,6 +2195,9 @@ var Terminal = {
         */
 	printError: function() {
             var self = this;
+            // Counted so the shell can give a command that complained but
+            // returned nothing a non-zero exit status ($?, &&, ||).
+            this._errCount = (this._errCount || 0) + 1;
             function prpush(jout, item) {
                 if( item instanceof Function ) item = item();
                 if( item instanceof Node || item instanceof DocumentFragment ) {
@@ -1815,25 +2205,22 @@ var Terminal = {
                     return;
                 }
                 item = ''+item;
-                // Plain strings are PARSED AS HTML, which is deliberate:
-                // many commands emit markup like <br> and <a href>. Native
-                // .append() would escape them instead, so insertAdjacentHTML
-                // is required to preserve the old jQuery .append() behavior.
-                // Untrusted input must never reach here as a plain string —
-                // the command echo, echo, and the error handler all wrap it
-                // in a text node first.
-                if( item ) jout.insertAdjacentHTML('beforeend', item);
+                // Unlike print(), error strings are inserted as TEXT. No
+                // caller passes markup here, and nearly every error message
+                // quotes something the user typed (a path, a user name).
+                if( item ) jout.append(document.createTextNode(item));
             }
             function pr(obj) {
                 // Only auto-scroll when the view is already at (or near)
                 // the bottom. Checked BEFORE appending, so that scrolling
                 // up to read earlier output isn't yanked back down the
                 // moment anything else prints. Explicit jumpToBottom()
-                // calls elsewhere still force the issue.
-                var scr = DOM.qs(self.config.select.screen);
-                var stick = !scr || (scr.scrollHeight - scr.scrollTop - scr.clientHeight) <= self.config.scrollStickSlop;
+                // calls elsewhere still force the issue. The check and
+                // the scroll happen once per frame (_outputBatch), not
+                // once per line.
+                self._outputBatch();
+                if(self===Terminal && window.EnderTTY) EnderTTY.pace(obj);
                 DOM.qs(self.config.select.display).append(obj);
-                if (stick) self.jumpToBottom();
             }
             var out = document.createElement('p');
             out.classList.add('error');
@@ -1909,7 +2296,46 @@ var Terminal = {
 		}
 	},
 	
+	/** Ctrl-C: abandon the line being typed (or a busy command), echo it
+	    with ^C like a real terminal, and give back a fresh prompt. */
+	interrupt: function() {
+		if (this.locked) return;
+		if (this._searchActive) this._exitReverseSearch();
+		var line = DOM.elWith('p', 'text', this.config.prompt + this.buffer + '^C');
+		line.classList.add('command');
+		DOM.qs(this.config.select.display).append(line);
+		this.buffer = '';
+		this.pos = 0;
+		if (typeof TerminalShell !== 'undefined') {
+			TerminalShell.lastStatus = 130;
+			if (typeof TerminalShell.onInterrupt === 'function') {
+				try { TerminalShell.onInterrupt(this); } catch (e) {}
+			}
+		}
+		if (this._spinnerTimeout || !this.promptActive) this.setWorking(false);
+		this.setPromptActive(true);
+		this.updateInputDisplay();
+		this.jumpToBottom();
+	},
+
+	/** Undoes lock(), for the few scripted sequences (kernel panic,
+	    power cycle) that take input away and later give it back. */
+	unlock: function() {
+		this.locked = false;
+		DOM.qsa(this.config.select.prompt + ', ' + this.config.select.cursor).forEach(DOM.show);
+		this.setPromptActive(true);
+	},
+
+	/** Permanently disables input and hides the prompt (logout, and the
+	    lockout jokes). Only a page reload undoes it. */
+	lock: function() {
+		this.locked = true;
+		this.promptActive = false;
+		DOM.qsa(this.config.select.prompt + ', ' + this.config.select.cursor).forEach(DOM.hide);
+	},
+
 	setPromptActive: function(active) {
+		if (this.locked) active = false;
 		this.promptActive = active;
 		DOM.toggle(DOM.qs(this.config.select.inLine), this.promptActive);
 	},
@@ -1984,6 +2410,7 @@ var Terminal = {
            split()ing on spaces.
         */
 	runCommand: function runCommand(command,onCompletion) {
+                if (this.locked) return;
                 // Cancel any typing animation still in progress from a
                 // previous runCommand() call. Without this, calling
                 // runCommand() again before an earlier one finishes typing
@@ -2000,7 +2427,7 @@ var Terminal = {
                 }
 		this.promptActive = false;
                 var self = this;
-                var doAnimate = runCommand.animate;
+                var doAnimate = runCommand.animate && !(window.EnderDisplay&&EnderDisplay.reduced());
 
                 // Per-character delay: a baseline spread (default ~30-90ms,
                 // scaled by config.typingSpeed so that knob still matters),
@@ -2018,6 +2445,15 @@ var Terminal = {
                     return delay;
                 }
 
+                function finishItem(result, av) {
+                    function finish() {
+                        if (av.length && !self.locked) return doList(av);
+                        if (!self._spinnerTimeout) self.setPromptActive(!self.locked);
+                        if (onCompletion instanceof Function) onCompletion(self);
+                    }
+                    if (result && typeof result.then === 'function') return result.then(finish, function(e) { self.printError(String(e)); self.setWorking(false); finish(); });
+                    return finish();
+                }
                 function doList(av)
                 {
                     var index = 0;
@@ -2035,13 +2471,7 @@ var Terminal = {
                                 self._typingInterval = window.setTimeout(typeCharacter, typingDelay(ch));
                             } else {
                                 self._typingInterval = null;
-                                self.processInputBuffer();
-                                if( av.length ) return doList(av);
-                                self.promptActive = true;
-                                if( onCompletion instanceof Function )
-                                {
-                                    onCompletion(self);
-                                }
+                                finishItem(self.processInputBuffer(), av);
                             }
                         };
                         self._typingInterval = window.setTimeout(typeCharacter, typingDelay(''));
@@ -2056,13 +2486,7 @@ var Terminal = {
 							typeSound();
                             ++index;
                         }
-                        self.processInputBuffer();
-                        if( av.length ) return doList(av);
-                        self.promptActive = true;
-                        if( onCompletion instanceof Function )
-                        {
-                            onCompletion(self);
-                        }
+                        finishItem(self.processInputBuffer(), av);
                     }
                 }
                 if( ! Array.isArray(command) )
@@ -2135,71 +2559,27 @@ document.addEventListener('DOMContentLoaded', function() {
 	// --- MONITOR CONTROLS ---
 
     // 1. POWER BUTTON
-    var isPowerOn = true;
-    DOM.qs('.switch').addEventListener('click', function() {
-        var screenEl = DOM.qs('#screen');
-        var ledEl = DOM.qs('.led');
-        
-			if (isPowerOn) {
-            // --- TURN OFF ---
-            if (typeof click === 'function') click();
-            
-            // 1. Kill the LED
-            ledEl.classList.add('off');
-            
-            // 2. Trigger Animation
-            screenEl.classList.add('turn-off');
-            
-            // 3. Wait for animation to finish, then hard-hide
-            // Using 'one' ensures this listener runs only once for this specific event
-            screenEl.addEventListener('animationend', function() {
-                screenEl.style.opacity = 0;
-            }, { once: true });
-            
-            isPowerOn = false;
-        } else {
-            // TURN ON
-            // 1. Play Click Sound
-            if (typeof click === 'function') click();
-            
-            // 2. Light the LED
-            ledEl.classList.remove('off');
-            
-            // 3. Reset Screen State
-            screenEl.classList.remove('turn-off');
-            screenEl.style.opacity = 1;
-            
-            // 4. Trigger Turn-On Animation
-            screenEl.classList.add('crt-turn-on');
-            screenEl.addEventListener('animationend', function() {
-                screenEl.classList.remove('crt-turn-on');
-            });
-            
-            isPowerOn = true;
-        }
+    var isPowerOn = true, powerTimer = null;
+    var powerButton = DOM.qs('.switch');
+    powerButton.addEventListener('click', function() {
+        var screenEl=DOM.qs('#screen'), ledEl=DOM.qs('.led');
+        if(typeof click==='function')click();
+        clearTimeout(powerTimer);
+        isPowerOn=!isPowerOn;
+        ledEl.classList.toggle('off',!isPowerOn);
+        screenEl.classList.toggle('turn-off',!isPowerOn);
+        screenEl.classList.toggle('crt-turn-on',isPowerOn);
+        if(isPowerOn){screenEl.style.display='';screenEl.style.opacity=1;}
+        powerTimer=setTimeout(function(){if(!isPowerOn)screenEl.style.opacity=0;else screenEl.classList.remove('crt-turn-on');},500);
+        document.dispatchEvent(new CustomEvent('ender-monitor-power',{detail:{on:isPowerOn}}));
     });
 
     // 2. BRIGHTNESS KNOB (3 States: Normal -> High -> Low)
-    var brtState = 0; 
-    var brtClasses = ['', 'brt-high', 'brt-low'];
-    var brtAngles = [0, 45, -45]; // Center, Right, Left
-
-    DOM.qs('.knob[title="Brightness"]').addEventListener('click', function() {
-        // Increment state
-        brtState = (brtState + 1) % brtClasses.length;
-        
-        // Rotate Knob
-        this.style.transform = 'rotate(' + brtAngles[brtState] + 'deg)';
-        
-        // Apply FX to Screen
-        var screenEl = DOM.qs('#screen');
-        brtClasses.filter(Boolean).forEach(function (c) { screenEl.classList.remove(c); });
-        if (brtClasses[brtState]) {
-            screenEl.classList.add(brtClasses[brtState]);
-        }
-        
-        if (typeof click === 'function') click();
-    });
+    var brtState=0, brtClasses=['','brt-high','brt-low'], brtAngles=[0,45,-45];
+    var brtKnob=DOM.qs('.knob[title="Brightness"]');
+    function applyBrightness(state){brtState=state;brtKnob.style.transform='rotate('+brtAngles[state]+'deg)';var s=DOM.qs('#screen');s.classList.remove('brt-high','brt-low');if(brtClasses[state])s.classList.add(brtClasses[state]);}
+    brtKnob.addEventListener('click',function(){applyBrightness((brtState+1)%3);if(typeof click==='function')click();});
+    window.EnderMonitor={isOn:function(){return isPowerOn;},power:function(on){if(!!on!==isPowerOn)powerButton.click();},brightness:function(n){applyBrightness(n<=37?2:n>=75?1:0);return [50,100,25][brtState];}};
 
     // 3. CONTRAST KNOB (3 States: Normal -> High -> Low)
     // We start at state 1 (45deg) because you liked that look in the screenshot
@@ -2270,6 +2650,7 @@ document.addEventListener('DOMContentLoaded', function() {
 		// inside a real user-gesture handler. touchend is what actually
 		// arrives on touch; click covers hybrid/stylus devices.
 		function focusClipboard(e) {
+            if (Terminal.editorActive) return;
 			// Don't steal focus from genuinely clickable UI.
 			if (e.target.closest && e.target.closest('.click-link, .click-command, .switch, .knob, a, button, textarea, input')) {
 				return;
@@ -2288,6 +2669,12 @@ document.addEventListener('DOMContentLoaded', function() {
 		// Mobile keyboards trigger 'input', not 'keypress'.
 		clipboardEl.addEventListener('input', function(e) {
 			var val = this.value;
+			// Same gate the keyboard handlers use: no typing into the
+			// buffer during boot, pagers, games' busy states or lockouts.
+			if (Terminal.editorActive || !Terminal.promptActive || Terminal.locked) {
+				this.value = '';
+				return;
+			}
 			
 			// Detect Backspace (modern browsers)
 			// 'deleteContentBackward' is the standard event for backspace on mobile
@@ -2319,8 +2706,13 @@ document.addEventListener('DOMContentLoaded', function() {
 		clipboardEl.addEventListener('keydown', function(e) {
 			if (e.keyCode === 13) {
 				e.preventDefault();
-				Terminal.processInputBuffer();
+				// The document-level Enter binding would run the line a
+				// second time now that it no longer ignores this textarea.
+				e.stopPropagation();
 				this.value = '';
+				if (Terminal.editorActive || !Terminal.promptActive || Terminal.locked) return;
+				if (Terminal._searchActive) Terminal._acceptReverseSearch();
+				else Terminal.processInputBuffer();
 			}
 		});
 
@@ -2334,7 +2726,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         // 2. Only paste if the terminal is ready for input
-        if (Terminal.promptActive) {
+        if (!Terminal.editorActive && Terminal.promptActive && !Terminal.locked) {
             e.preventDefault();
             
             // 3. Get the clipboard text
@@ -2354,3 +2746,23 @@ document.addEventListener('DOMContentLoaded', function() {
     });
     // ----------------------
 });
+
+/* Virtual serial terminal. Output is paced visually, never delays command execution. */
+window.EnderTTY=(function(){
+    var baud=38400,bellLength=100,next=0,animations=new Set(),audioContext,lastRing=-Infinity;
+    function flush(){animations.forEach(function(a){a.cancel();});animations.clear();next=0;}
+    function setBaud(n){flush();baud=n;return baud;}
+    function setBell(n){bellLength=n;return n;}
+    function pace(node){
+        if(baud>=9600||!node.animate||window.EnderDisplay&&EnderDisplay.reduced()||Terminal.editorActive)return;
+        var count=(node.textContent||'').length;if(!count||node.querySelector('img,canvas,iframe,video'))return;
+        var now=performance.now(),delay=Math.max(0,next-now),duration=Math.min(5000,Math.max(25,count*10000/baud));
+        if(delay>20000){flush();delay=0;} // fast-forward excessive backlog rather than reorder lines
+        next=now+delay+duration;
+        var previousWidth=node.style.width,previousMax=node.style.maxWidth;node.style.width='fit-content';node.style.maxWidth='100%';
+        var a=node.animate([{clipPath:'inset(0 100% 0 0)'},{clipPath:'inset(0 0% 0 0)'}],{duration:duration,delay:delay,fill:'backwards',easing:'steps('+Math.min(200,count)+', end)'});
+        animations.add(a);a.onfinish=a.oncancel=function(){animations.delete(a);node.style.width=previousWidth;node.style.maxWidth=previousMax;};
+    }
+    function ring(){if(!bellLength||!window.AudioContext||window.EnderAudio&&EnderAudio.state().muted||performance.now()-lastRing<60)return;lastRing=performance.now();try{audioContext=audioContext||new AudioContext();audioContext.resume().catch(function(){});var osc=audioContext.createOscillator(),gain=audioContext.createGain();osc.frequency.value=750;gain.gain.value=.08*(window.EnderAudio?EnderAudio.state().volume/100:1);osc.connect(gain);gain.connect(audioContext.destination);osc.start();osc.stop(audioContext.currentTime+bellLength/1000);osc.onended=function(){osc.disconnect();gain.disconnect();};}catch(e){}}
+    return {pace:pace,flush:flush,baud:function(){return baud;},setBaud:setBaud,bellLength:function(){return bellLength;},setBell:setBell,ring:ring};
+}());
